@@ -15,6 +15,8 @@ COMPLETO = Estado(
         "avonet": 33022,
         "wikiaves": 1975,
         "birdalbum": 11011,
+        "commons": 431,
+        "inaturalist": 432,
     },
     ebird_municipios=1,
     wikiaves_paginas=437,
@@ -29,6 +31,8 @@ COMPLETO = Estado(
     dq={"apta": 387, "incompleta": 46},
     documentos=1156,
     especies_com_documento=387,
+    com_foto=433,
+    com_ilustracao=433,
     indices={"vetor_especies": "READY", "texto_especies": "READY"},
 )
 
@@ -47,6 +51,8 @@ def com(**mudar):
         (com(raw={**COMPLETO.raw, "birdalbum": 0}), "ingest birdalbum"),
         (com(registry=0), "resolve"),
         (com(escopo_com_pagina=400), "ingest wikiaves --piloto (faltam páginas"),
+        (com(raw={**COMPLETO.raw, "commons": 0}), "ingest commons --piloto"),
+        (com(raw={**COMPLETO.raw, "inaturalist": 0}), "ingest inaturalist --piloto"),
         (com(lotes_abertos=1), "extract --piloto --sem-esperar"),
         (com(pares=15), "extract --piloto"),
         (com(fichas=0, dq={}), "fuse --piloto"),
@@ -74,3 +80,4 @@ def test_linhas_resumem_cada_etapa():
     assert "piloto 433 de 445 do eBird (97.3%)" in texto
     assert "apta 387 (89.4%)" in texto
     assert "1156 documentos de 387 espécies" in texto
+    assert "433 com foto, 433 com ilustração" in texto

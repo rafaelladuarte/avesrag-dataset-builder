@@ -28,7 +28,9 @@ from pymongo.database import Database
 
 from avesrag_builder.core.logging import get_logger
 from avesrag_builder.core.models import Atributos, Meta, Prov, Species
+from avesrag_builder.core.regras_ficha import RegrasFicha, regras_ficha_padrao
 from avesrag_builder.core.regras_fusao import RegrasFusao, regras_fusao_padrao
+from avesrag_builder.core.regras_midia import RegrasMidia, regras_midia_padrao
 from avesrag_builder.core.settings import Settings, get_settings
 from avesrag_builder.core.vocabulario import (
     RegrasBico,
@@ -41,20 +43,28 @@ from avesrag_builder.db.collections import (
     RAW_BIRDALBUM,
     RAW_BIRDBASE,
     RAW_CBRO,
+    RAW_COMMONS,
+    RAW_INATURALIST,
     RAW_WIKIAVES,
     SPECIES,
     SPECIES_EXTRACTIONS,
+    SPECIES_OCCURRENCE,
+    SPECIES_OVERRIDES,
     SPECIES_REGISTRY,
+    SPECIES_RETRIEVAL_DOCS,
     garantir_indices,
 )
+from avesrag_builder.fuse import overrides as ov
 from avesrag_builder.fuse import regras as r
 from avesrag_builder.fuse import species_occurrence
 from avesrag_builder.ingest.base import ResultadoIngestao
+from avesrag_builder.ingest.escopo import nomes_por_especie
 from avesrag_builder.resolve.registry import especies_do_piloto
 
 log = get_logger(__name__)
 
 LOTE = 500
+OVERRIDES = "overrides"  # nome, em `Descartes`, das correções manuais inválidas
 
 # Campos que têm reserva: o relatório mostra de onde cada um veio.
 CAMPOS_COM_RESERVA = (
@@ -66,7 +76,11 @@ CAMPOS_COM_RESERVA = (
     "atributos.ambiente",
     "atributos.onde_estava",
     "atributos.grupo",
+    "midia.foto",
+    "midia.fotos",
     "midia.ilustracao",
+    "perfil.massa_g",
+    "perfil.dieta",
 )
 
 
@@ -104,6 +118,11 @@ def carregar(
     for doc in db[SPECIES_EXTRACTIONS].find({"species_id": {"$in": ids}}):
         extracoes.setdefault(doc["species_id"], {})[doc["prompt"]] = doc
 
+    corrigidas = {
+        d["species_id"]: {ov.caminho_de(k): v for k, v in (d.get("campos") or {}).items()}
+        for d in db[SPECIES_OVERRIDES].find({"species_id": {"$in": ids}})
+    }
+
     # Bird Album: pelo código do eBird (a taxonomia da AviList difere da do WikiAves
     # em ~3% do piloto) e, sem código, pelo nome científico.
     codigos = [c.get("ebird") for c in chaves if c.get("ebird")]
@@ -117,6 +136,11 @@ def carregar(
         if dados_album.get("ebird"):
             album_ebird.setdefault(dados_album["ebird"], dados_album)
         album_nome.setdefault(dados_album.get("scientific_name"), dados_album)
+
+    # Fotos: pelos mesmos nomes que a ingestão consultou (eBird, depois WikiAves).
+    nomes_foto = nomes_por_especie(db, registros)
+    todos = sorted({n for ns in nomes_foto.values() for n in ns})
+    fotos = {fonte: _por_nome(db, col, todos) for fonte, col in FONTES_FOTO}
 
     dados = []
     for reg in sorted(registros, key=lambda x: x["species_id"]):
@@ -138,9 +162,28 @@ def carregar(
                 ocorrencia=ocorrencias.get(sid),
                 birdalbum=album,
                 birdalbum_por=album_por,
+                inaturalist=_primeiro(fotos["inaturalist"], nomes_foto[sid]),
+                commons=_primeiro(fotos["commons"], nomes_foto[sid]),
+                overrides=corrigidas.get(sid, {}),
             )
         )
     return dados
+
+
+FONTES_FOTO = (("inaturalist", RAW_INATURALIST), ("commons", RAW_COMMONS))
+
+
+def _por_nome(db: Database, collection: str, nomes: list[str]) -> dict[str, dict[str, Any]]:
+    """nome -> `dados` do primeiro documento (menor `_id`) que traz o nome em `dados.nomes`."""
+    out: dict[str, dict[str, Any]] = {}
+    for doc in db[collection].find({"dados.nomes": {"$in": nomes}}).sort("_id", 1):
+        for nome in doc["dados"].get("nomes", []):
+            out.setdefault(nome, doc["dados"])
+    return out
+
+
+def _primeiro(por_nome: dict[str, dict[str, Any]], nomes: tuple[str, ...]) -> dict | None:
+    return next((por_nome[n] for n in nomes if n in por_nome), None)
 
 
 # ---------------------------------------------------------------------------
@@ -161,11 +204,16 @@ def montar(
     regras: RegrasFusao,
     agora: datetime | None = None,
     birdalbum: tuple[str, str] | None = None,
+    midia_regras: RegrasMidia | None = None,
+    ficha_regras: RegrasFicha | None = None,
 ) -> Ficha:
     """Ficha de uma espécie. Levanta `ValidationError` se faltar o nome em português.
 
     `birdalbum` é (repositório, commit) das ilustrações; sem ele, vale o do settings.
+    `midia_regras` escolhe a foto; sem ele, vale o `config/regras_midia.yaml`.
     """
+    midia_regras = midia_regras or regras_midia_padrao()
+    ficha_regras = ficha_regras or regras_ficha_padrao()
     if birdalbum is None:
         s = get_settings()
         birdalbum = (s.BIRDALBUM_REPO, s.BIRDALBUM_REF)
@@ -187,10 +235,21 @@ def montar(
     doc["iucn"] = usar("iucn", r.iucn(d, vocab))
     doc["ocorrencia"] = usar("ocorrencia", r.ocorrencia(d))
     midia = usar("midia", r.midia(d)) or {}
+    foto = usar("midia.foto", r.foto(d, midia_regras))
+    if foto:
+        midia = {**midia, "foto": foto}
+        fotos = usar("midia.fotos", r.galeria(d, foto, midia_regras))
+        if fotos:
+            midia = {**midia, "fotos": fotos}
     ilustracao = usar("midia.ilustracao", r.ilustracao(d, *birdalbum))
     if ilustracao:
         midia = {**midia, "ilustracao": ilustracao}
     doc["midia"] = midia or None
+    perfil = {
+        "massa_g": usar("perfil.massa_g", r.massa(d)),
+        "dieta": usar("perfil.dieta", r.dieta(d, ficha_regras)),
+    }
+    doc["perfil"] = {k: v for k, v in perfil.items() if v is not None} or None
 
     comprimento = r.comprimento_cm(d, regras, descartes)
     por_parte = r.cores_por_parte(d, vocab, descartes)
@@ -202,6 +261,7 @@ def montar(
         "cores_por_parte": por_parte,
         "marcas": r.lista_llm(d, r.B01, "marcas", vocab, descartes),
         "bico_tipo": r.bico_tipo(d, familia, bico),
+        "bico": r.bico_medido(d, bico),
         "cauda": r.lista_llm(d, r.B01, "cauda", vocab, descartes),
         "ambiente": r.ambiente(d, vocab, descartes),
         "onde_estava": r.onde_estava(d, vocab, descartes),
@@ -210,6 +270,9 @@ def montar(
         "atividade": r.lista_llm(d, r.B02, "atividade", vocab, descartes),
     }
     doc["atributos"] = {nome: usar(f"atributos.{nome}", c) for nome, c in campos.items()}
+    if d.overrides:  # a curadoria vence todas as fontes
+        res = ov.aplicar(doc, prov, d.overrides, vocab, midia_regras, bico)
+        descartes.somar(OVERRIDES, len(res.erros))
     doc["_prov"] = prov
     doc["_meta"] = Meta(built_at=agora or datetime.now(UTC))
     return Ficha(species=Species.model_validate(doc), descartes=descartes)
@@ -296,6 +359,11 @@ class ResultadoFuse:
         return out
 
 
+def _licenca_foto(species: Species) -> str:
+    foto = species.midia.foto if species.midia else None
+    return foto.licenca if foto else ""
+
+
 def _origem(p: Prov) -> str:
     return f"{p.fonte}/{p.metodo}" if p.metodo else p.fonte
 
@@ -307,6 +375,7 @@ CAMPOS_COBERTURA = (
     "iucn",
     "ocorrencia",
     "midia",
+    "midia.foto",
     "midia.ilustracao",
     *(f"atributos.{c}" for c in Atributos.model_fields),
 )
@@ -334,6 +403,7 @@ def _relatorio(
                 "species_id",
                 "n_campos",
                 *CAMPOS_COM_RESERVA,
+                "foto_licenca",
                 "descartes_b01",
                 "descartes_b02",
                 "erro",
@@ -346,13 +416,14 @@ def _relatorio(
                     ficha.species.species_id,
                     len(prov),
                     *(_origem(prov[c]) if c in prov else "" for c in CAMPOS_COM_RESERVA),
+                    _licenca_foto(ficha.species),
                     ficha.descartes.por_prompt.get(r.B01, 0),
                     ficha.descartes.por_prompt.get(r.B02, 0),
                     "",
                 ]
             )
         for sid, erro in erros:
-            w.writerow([sid, 0, *([""] * len(CAMPOS_COM_RESERVA)), 0, 0, erro])
+            w.writerow([sid, 0, *([""] * len(CAMPOS_COM_RESERVA)), "", 0, 0, erro])
 
 
 def executar(
@@ -362,8 +433,12 @@ def executar(
     vocab: Vocabulario | None = None,
     bico: RegrasBico | None = None,
     regras: RegrasFusao | None = None,
+    midia_regras: RegrasMidia | None = None,
+    ficha_regras: RegrasFicha | None = None,
 ) -> ResultadoFuse:
     settings = settings or get_settings()
+    midia_regras = midia_regras or regras_midia_padrao()
+    ficha_regras = ficha_regras or regras_ficha_padrao()
     vocab = vocab or vocabulario_padrao()
     bico = bico or regras_bico_padrao()
     regras = regras or regras_fusao_padrao()
@@ -382,7 +457,9 @@ def executar(
     fichas: list[Ficha] = []
     for d in carregar(db, ids, por_especie):
         try:
-            fichas.append(montar(d, vocab, bico, regras, agora, birdalbum))
+            fichas.append(
+                montar(d, vocab, bico, regras, agora, birdalbum, midia_regras, ficha_regras)
+            )
         except ValidationError as e:
             res.erros.append((d.species_id, str(e).replace("\n", " ")))
     res.species = gravar(db, [f.species for f in fichas])
@@ -397,3 +474,54 @@ def executar(
     _relatorio(res.relatorio, fichas, res.erros, res)
     log.info(res.species.resumo())
     return res
+
+
+def refundir_uma(
+    db: Database,
+    species_id: str,
+    settings: Settings | None = None,
+    vocab: Vocabulario | None = None,
+    bico: RegrasBico | None = None,
+    regras: RegrasFusao | None = None,
+    midia_regras: RegrasMidia | None = None,
+    ficha_regras: RegrasFicha | None = None,
+) -> Ficha:
+    """Refaz a ficha de uma espécie (com as correções manuais de agora) e a grava.
+
+    Usado pela curadoria: aplicar ou reverter uma correção sem rodar o `fuse` inteiro.
+    Mantém o `dq_status` (só valores do vocabulário mudam) e atualiza os `filtros` dos
+    documentos de busca da espécie, sem tocar nos embeddings. Levanta `ValueError` se a
+    espécie não está no registry.
+    """
+    settings = settings or get_settings()
+    vocab = vocab or vocabulario_padrao()
+    bico = bico or regras_bico_padrao()
+    regras = regras or regras_fusao_padrao()
+    midia_regras = midia_regras or regras_midia_padrao()
+    ficha_regras = ficha_regras or regras_ficha_padrao()
+    ocorrencia = db[SPECIES_OCCURRENCE].find_one({"species_id": species_id}, {"_id": 0})
+    try:
+        d = carregar(db, [species_id], {species_id: ocorrencia} if ocorrencia else {})[0]
+    except IndexError:
+        raise ValueError(f"{species_id!r} não está no registry") from None
+    antiga = db[SPECIES].find_one({"species_id": species_id}, {"_meta.dq_status": 1})
+    status = ((antiga or {}).get("_meta") or {}).get("dq_status")
+    ficha = montar(
+        d,
+        vocab,
+        bico,
+        regras,
+        datetime.now(UTC),
+        (settings.BIRDALBUM_REPO, settings.BIRDALBUM_REF),
+        midia_regras,
+        ficha_regras,
+    )
+    gravar(db, [ficha.species])
+    if status:
+        db[SPECIES].update_one({"species_id": species_id}, {"$set": {"_meta.dq_status": status}})
+    from avesrag_builder.docs.montar import filtros
+
+    db[SPECIES_RETRIEVAL_DOCS].update_many(
+        {"species_id": species_id}, {"$set": {"filtros": filtros(ficha.species.to_mongo())}}
+    )
+    return ficha

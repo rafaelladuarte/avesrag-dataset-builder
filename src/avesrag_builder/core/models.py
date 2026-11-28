@@ -37,6 +37,8 @@ Dominio = Literal["aparencia", "comportamento_ambiente", "voz_habitos"]
 
 SpeciesId = Annotated[str, StringConstraints(pattern=r"^sp_[a-z0-9]+(_[a-z0-9]+)*$")]
 TextoNaoVazio = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+UrlHttps = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^https://\S+$")]
+FonteFoto = Literal["inaturalist", "commons", "manual"]  # manual: foto indicada na curadoria
 
 
 # ---------------------------------------------------------------------------
@@ -228,6 +230,13 @@ class CorPorParte(MongoModel):
     cor: TextoNaoVazio
 
 
+class Bico(MongoModel):
+    """Forma do bico medida (AVONET): valores de `dimensoes` do `regras_bico.yaml`."""
+
+    comprimento: str | None = None
+    espessura: str | None = None
+
+
 class Atributos(MongoModel):
     tamanho: list[str] | None = None
     comprimento_cm: float | None = Field(default=None, gt=0)
@@ -235,6 +244,7 @@ class Atributos(MongoModel):
     cores_por_parte: list[CorPorParte] | None = None
     marcas: list[str] | None = None
     bico_tipo: str | None = None
+    bico: Bico | None = None
     cauda: list[str] | None = None
     ambiente: list[str] | None = None
     onde_estava: list[str] | None = None
@@ -259,10 +269,42 @@ class Ilustracao(MongoModel):
     referencia: Literal["foto", "quadro", "descricao"]  # do que a IA partiu
 
 
+class Foto(MongoModel):
+    """Mídia principal: foto real com licença aberta (iNaturalist ou Wikimedia Commons).
+
+    A lista de licenças aceitas fica em `config/regras_midia.yaml` e é aplicada no
+    `fuse`; aqui o modelo garante que o crédito exigido pela licença está completo.
+    """
+
+    url: UrlHttps  # a imagem (miniatura ou tamanho médio)
+    autor: TextoNaoVazio
+    licenca: TextoNaoVazio  # nome curto, ex.: "CC BY 4.0"
+    licenca_url: UrlHttps
+    fonte: FonteFoto
+    link: UrlHttps  # página da foto na origem
+    credito: TextoNaoVazio  # pronto para exibir: "Foto: <autor> · <licença> · <fonte>"
+    local: str | None = None  # onde a foto foi feita, quando a fonte informa
+
+    @model_validator(mode="after")
+    def _credito_completo(self) -> Foto:
+        faltam = [c for c in (self.autor, self.licenca) if c not in self.credito]
+        if faltam:
+            raise ValueError(f"o crédito não cita {faltam}: {self.credito!r}")
+        return self
+
+
 class Midia(MongoModel):
-    foto: str | None = None
+    foto: Foto | None = None
+    fotos: list[Foto] | None = None  # a principal e mais algumas, para a galeria da ficha
     url_wikiaves: str | None = None
     ilustracao: Ilustracao | None = None
+
+
+class Perfil(MongoModel):
+    """Campos descritivos, para a pessoa ler; não entram na busca."""
+
+    massa_g: float | None = Field(default=None, gt=0)
+    dieta: TextoNaoVazio | None = None
 
 
 class Prov(MongoModel):
@@ -288,6 +330,12 @@ class Species(MongoModel):
     iucn: str | None = None
     atributos: Atributos = Field(default_factory=Atributos)
     ocorrencia: Ocorrencia | None = None
+    perfil: Perfil | None = None
+    # Textos escritos na curadoria (nunca vêm das fontes); sem eles, a página mostra o texto
+    # de busca do `b03`, que não é gravado na ficha.
+    descricao: TextoNaoVazio | None = None
+    comportamento: TextoNaoVazio | None = None
+    voz: TextoNaoVazio | None = None
     midia: Midia | None = None
     prov: dict[str, Prov] = Field(default_factory=dict, alias="_prov")
     meta: Meta = Field(alias="_meta")

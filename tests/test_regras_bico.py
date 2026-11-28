@@ -61,6 +61,21 @@ class TestArquivoReal:
     def test_regra_por_familia(self, regras, familia, tipo):
         assert regras.tipo_por_familia(familia) == tipo
 
+    @pytest.mark.parametrize(
+        "dimensao, razao, valor",
+        [
+            ("comprimento", 5.49, "curto"),
+            ("comprimento", 5.5, "medio"),  # o corte pertence à faixa de cima
+            ("comprimento", 11.9, "longo"),
+            ("comprimento", 30.0, "muito_longo"),
+            ("espessura", 1.0, "fino"),
+            ("espessura", 2.29, "intermediario"),
+            ("espessura", 4.5, "muito_grosso"),
+        ],
+    )
+    def test_classe_medida(self, regras, dimensao, razao, valor):
+        assert regras.classe_medida(dimensao, razao) == valor
+
     def test_familia_sem_regra(self, regras):
         assert regras.tipo_por_familia("Tyrannidae") is None
 
@@ -151,3 +166,37 @@ def test_toda_dieta_principal_do_birdbase_esta_no_yaml(regras):
     na_fonte = set(birdbase["Primary Diet"].dropna().unique())
     no_yaml = set(regras.arquivo.por_dieta["birdbase.primary_diet"].valores)
     assert na_fonte <= no_yaml, f"faltam no YAML: {sorted(na_fonte - no_yaml)}"
+
+
+class TestMedidas:
+    def test_valor_fora_das_dimensoes(self, tmp_path):
+        yaml = _yaml_real().replace(
+            "valores: [curto, medio, longo, muito_longo]", "valores: [curto, medio, longo, gigante]"
+        )
+        assert "gigante" in _erros(tmp_path, yaml)
+
+    def test_cortes_fora_de_ordem(self, tmp_path):
+        yaml = _yaml_real().replace("cortes: [5.5, 8.0, 12.0]", "cortes: [8.0, 5.5, 12.0]")
+        assert "crescentes" in _erros(tmp_path, yaml)
+
+    def test_equivalentes(self, regras):
+        assert regras.equivalentes("comprimento", "muito_longo") == ["longo", "muito_longo"]
+        assert regras.equivalentes("comprimento", "longo") == ["longo", "muito_longo"]
+        assert regras.equivalentes("comprimento", "medio") == ["medio"]
+        assert regras.equivalentes("espessura", "grosso") == ["grosso", "muito_grosso"]
+
+    def test_equivalente_fora_dos_valores(self, tmp_path):
+        yaml = _yaml_real().replace(
+            "equivalentes: [[longo, muito_longo]]", "equivalentes: [[longo, gigante]]"
+        )
+        assert "equivalentes" in _erros(tmp_path, yaml)
+
+    def test_valor_em_dois_grupos(self, tmp_path):
+        yaml = _yaml_real().replace(
+            "equivalentes: [[longo, muito_longo]]", "equivalentes: [[curto, medio], [medio, longo]]"
+        )
+        assert "dois grupos" in _erros(tmp_path, yaml)
+
+    def test_falta_um_valor(self, tmp_path):
+        yaml = _yaml_real().replace("cortes: [1.7, 2.3, 4.5]", "cortes: [1.7, 2.3]")
+        assert "um valor a mais" in _erros(tmp_path, yaml)

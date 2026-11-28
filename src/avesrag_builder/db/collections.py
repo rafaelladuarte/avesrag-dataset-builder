@@ -10,12 +10,23 @@ RAW_CBRO = "raw_cbro"
 RAW_EBIRD = "raw_ebird"
 RAW_IBGE = "raw_ibge"
 RAW_BIRDALBUM = "raw_birdalbum"
+RAW_COMMONS = "raw_commons"
+RAW_INATURALIST = "raw_inaturalist"
+# Textos do WikiAves colados à mão pela curadoria (plano_texto_manual.md); vale por cima do
+# `raw_wikiaves`, campo a campo, na extração.
+RAW_TEXTO_MANUAL = "raw_texto_manual"
 
 SPECIES_REGISTRY = "species_registry"
 SPECIES_EXTRACTIONS = "species_extractions"
 SPECIES_OCCURRENCE = "species_occurrence"
 SPECIES = "species"
 SPECIES_RETRIEVAL_DOCS = "species_retrieval_docs"
+
+# Correções manuais (curadoria) por espécie: o `fuse` as aplica por cima de todas as fontes.
+SPECIES_OVERRIDES = "species_overrides"
+
+# Coleta temporária da curadoria (escrita pelo assistant): o texto colado, antes do `ingest texto_manual`.
+REVISAO_TEXTO_WIKIAVES = "revisao_texto_wikiaves"
 
 # Operacional: lotes enviados à API de batch do LLM, para retomar o `extract`.
 LLM_BATCHES = "llm_batches"
@@ -28,6 +39,9 @@ RAW_COLLECTIONS = (
     RAW_EBIRD,
     RAW_IBGE,
     RAW_BIRDALBUM,
+    RAW_COMMONS,
+    RAW_INATURALIST,
+    RAW_TEXTO_MANUAL,
 )
 
 # Escritas pelo builder, na ordem do pipeline.
@@ -41,7 +55,7 @@ BUILDER_COLLECTIONS = (
 )
 
 # Collections com um doc por espécie: `_id` é ObjectId e o slug fica em `species_id`.
-POR_ESPECIE = (SPECIES_REGISTRY, SPECIES_OCCURRENCE, SPECIES)
+POR_ESPECIE = (SPECIES_REGISTRY, SPECIES_OCCURRENCE, SPECIES, SPECIES_OVERRIDES)
 
 
 def garantir_indices(db: Database) -> None:

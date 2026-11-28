@@ -8,7 +8,9 @@ import copy
 
 import pytest
 
+from avesrag_builder.core.models import Prov
 from avesrag_builder.core.regras_fusao import regras_fusao_padrao
+from avesrag_builder.core.regras_midia import regras_midia_padrao
 from avesrag_builder.core.vocabulario import regras_bico_padrao, vocabulario_padrao
 from avesrag_builder.fuse import regras as r
 from avesrag_builder.fuse.species import montar
@@ -166,9 +168,9 @@ class TestIdentidade:
         campo = r.iucn(bem_te_vi(birdbase=None), vocab)
         assert (campo.valor, campo.prov.fonte) == ("LC", "wikiaves")
 
-    def test_midia(self):
+    def test_midia_so_com_o_link_do_wikiaves(self):
+        # A foto do WikiAves não entra na ficha (Termo de Uso, B8).
         assert r.midia(bem_te_vi()).valor == {
-            "foto": "https://exemplo/foto.jpg",
             "url_wikiaves": "https://www.wikiaves.com.br/wiki/bem-te-vi",
         }
 
@@ -199,6 +201,59 @@ class TestBico:
     def test_sem_correspondencia(self, bico):
         d = bem_te_vi(avonet={}, birdbase={"Primary Diet": "No Information"})
         assert r.bico_tipo(d, "Tyrannidae", bico) is None
+
+
+class TestBicoMedido:
+    @staticmethod
+    def _avonet(culmen, fundo, massa, **extra):
+        return {"Beak.Length_Culmen": culmen, "Beak.Depth": fundo, "Mass": massa, **extra}
+
+    @pytest.mark.parametrize(
+        "culmen, fundo, massa, esperado",
+        [
+            # Medidas reais do AVONET (mm e g).
+            (29.3, 9.1, 62.85, {"comprimento": "medio", "espessura": "intermediario"}),  # bem-te-vi
+            (24.6, 2.8, 9.0, {"comprimento": "longo", "espessura": "fino"}),  # beija-flor-tesoura
+            (
+                181.1,
+                55.9,
+                618.0,
+                {"comprimento": "muito_longo", "espessura": "muito_grosso"},
+            ),  # tucano-toco
+            (
+                126.3,
+                18.1,
+                871.3,
+                {"comprimento": "muito_longo", "espessura": "intermediario"},
+            ),  # garça-branca
+            (13.6, 6.5, 20.3, {"comprimento": "curto", "espessura": "grosso"}),  # tico-tico
+            (23.4, 4.8, 46.4, {"comprimento": "medio", "espessura": "fino"}),  # joão-de-barro
+        ],
+    )
+    def test_classes(self, bico, culmen, fundo, massa, esperado):
+        d = bem_te_vi(avonet=self._avonet(culmen, fundo, massa))
+        campo = r.bico_medido(d, bico)
+        assert campo.valor == esperado
+        assert (campo.prov.fonte, campo.prov.metodo) == ("avonet", "medida")
+
+    def test_nao_depende_do_tamanho_da_ave(self, bico):
+        # Mesma forma, massa 8x maior (dimensões 2x): a classe não muda.
+        pequeno = r.bico_medido(bem_te_vi(avonet=self._avonet(29.3, 9.1, 62.85)), bico)
+        grande = r.bico_medido(bem_te_vi(avonet=self._avonet(58.6, 18.2, 502.8)), bico)
+        assert pequeno.valor == grande.valor
+
+    def test_medida_inferida_nao_vale(self, bico):
+        d = bem_te_vi(avonet=self._avonet(29.3, 9.1, 62.85, Inference="YES"))
+        assert r.bico_medido(d, bico) is None
+
+    @pytest.mark.parametrize("faltando", ["Beak.Length_Culmen", "Beak.Depth", "Mass"])
+    def test_sem_uma_das_medidas(self, bico, faltando):
+        avonet = self._avonet(29.3, 9.1, 62.85)
+        avonet[faltando] = None
+        assert r.bico_medido(bem_te_vi(avonet=avonet), bico) is None
+
+    def test_sem_avonet(self, bico):
+        assert r.bico_medido(bem_te_vi(avonet=None), bico) is None
 
 
 class TestTamanho:
@@ -377,7 +432,7 @@ class TestIlustracao:
         d = bem_te_vi(birdalbum=ALBUM, birdalbum_por="nome")
         doc = montar(d, vocab, bico, regras, birdalbum=(REPO, REF)).species.to_mongo()
         assert doc["midia"]["ilustracao"]["referencia"] == "foto"
-        assert doc["midia"]["foto"] == "https://exemplo/foto.jpg"
+        assert "foto" not in doc["midia"]
         assert doc["_prov"]["midia.ilustracao"] == {"fonte": "birdalbum", "metodo": "nome"}
         assert doc["_prov"]["midia"] == {"fonte": "wikiaves"}
         assert set(doc["_prov"]) == campos_preenchidos(doc)
@@ -389,4 +444,242 @@ class TestIlustracao:
         doc = montar(d, vocab, bico, regras, birdalbum=(REPO, REF)).species.to_mongo()
         assert set(doc["midia"]) == {"ilustracao"}
         assert "midia" not in doc["_prov"]
+        assert set(doc["_prov"]) == campos_preenchidos(doc)
+
+
+# ---------------------------------------------------------------------------
+# Foto principal (midia.foto): iNaturalist do Brasil -> Commons P18 -> iNaturalist de fora
+# ---------------------------------------------------------------------------
+
+
+def foto_inat(id_=1, licenca="cc-by", autor="Fulano", login="fulano", local="Uberlândia, MG"):
+    return {
+        "id": id_,
+        "url": f"https://inaturalist-open-data.s3.amazonaws.com/photos/{id_}/square.jpeg",
+        "licenca": licenca,
+        "atribuicao": f"(c) {autor or login}",
+        "autor": autor,
+        "login": login,
+        "observacao_id": id_ * 10,
+        "local": local,
+        "data": "2024-01-02",
+    }
+
+
+def inat(brasil=(), mundo=()):
+    return {
+        "taxon": {"id": 16956, "nome": "Pitangus sulphuratus", "rank": "species"},
+        "nomes": ["Pitangus sulphuratus"],
+        "fotos_brasil": list(brasil),
+        "fotos_mundo": list(mundo),
+    }
+
+
+COMMONS = {
+    "qid": "Q1",
+    "nomes": ["Pitangus sulphuratus"],
+    "arquivo": "Bem-te-vi.jpg",
+    "url": "https://upload.wikimedia.org/thumb/Bem-te-vi.jpg/960px-Bem-te-vi.jpg",
+    "url_original": "https://upload.wikimedia.org/Bem-te-vi.jpg",
+    "pagina": "https://commons.wikimedia.org/wiki/File:Bem-te-vi.jpg",
+    "licenca": "CC BY-SA 4.0",
+    "licenca_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "artista": '<a href="//commons.wikimedia.org/wiki/User:Bel" title="User:Bel">Beltrano &amp; Cia</a>',
+    "credito": "Obra do próprio",
+    "categorias": ["Category:Pitangus sulphuratus"],
+}
+
+
+@pytest.fixture(scope="module")
+def midia_regras():
+    return regras_midia_padrao()
+
+
+class TestFoto:
+    def test_brasil_vence_e_monta_o_credito(self, midia_regras):
+        d = bem_te_vi(
+            inaturalist=inat(brasil=[foto_inat(7)], mundo=[foto_inat(8)]), commons=COMMONS
+        )
+        campo = r.foto(d, midia_regras)
+        assert campo.valor == {
+            "url": "https://inaturalist-open-data.s3.amazonaws.com/photos/7/medium.jpeg",
+            "autor": "Fulano",
+            "licenca": "CC BY 4.0",
+            "licenca_url": "https://creativecommons.org/licenses/by/4.0/",
+            "fonte": "inaturalist",
+            "link": "https://www.inaturalist.org/photos/7",
+            "credito": "Foto: Fulano · CC BY 4.0 · iNaturalist",
+            "local": "Uberlândia, MG",
+        }
+        assert campo.prov == Prov(fonte="inaturalist", metodo="brasil", ref="regras_midia@1.1")
+
+    def test_sem_brasil_vale_o_commons(self, midia_regras):
+        d = bem_te_vi(inaturalist=inat(mundo=[foto_inat(8)]), commons=COMMONS)
+        campo = r.foto(d, midia_regras)
+        assert (campo.prov.fonte, campo.prov.metodo) == ("commons", "p18")
+        assert campo.valor == {
+            "url": COMMONS["url"],
+            "autor": "Beltrano & Cia",
+            "licenca": "CC BY-SA 4.0",
+            "licenca_url": "https://creativecommons.org/licenses/by-sa/4.0",
+            "fonte": "commons",
+            "link": COMMONS["pagina"],
+            "credito": "Foto: Beltrano & Cia · CC BY-SA 4.0 · Wikimedia Commons",
+        }
+
+    def test_sem_brasil_nem_commons_vale_a_de_fora(self, midia_regras):
+        d = bem_te_vi(inaturalist=inat(mundo=[foto_inat(8)]))
+        campo = r.foto(d, midia_regras)
+        assert (campo.prov.metodo, campo.valor["link"]) == (
+            "mundo",
+            "https://www.inaturalist.org/photos/8",
+        )
+
+    def test_sem_nenhuma_fonte(self, midia_regras):
+        assert r.foto(bem_te_vi(), midia_regras) is None
+        assert r.foto(bem_te_vi(inaturalist=inat()), midia_regras) is None
+
+    def test_vale_a_primeira_foto_valida_da_lista(self, midia_regras):
+        d = bem_te_vi(inaturalist=inat(brasil=[foto_inat(1, licenca="cc-by-nc"), foto_inat(2)]))
+        assert r.foto(d, midia_regras).valor["link"].endswith("/photos/2")
+
+    def test_sem_nome_o_autor_e_o_login(self, midia_regras):
+        d = bem_te_vi(inaturalist=inat(brasil=[foto_inat(autor=None)]))
+        assert r.foto(d, midia_regras).valor["credito"] == "Foto: fulano · CC BY 4.0 · iNaturalist"
+
+    def test_sem_local_nao_grava_o_campo(self, midia_regras):
+        d = bem_te_vi(inaturalist=inat(brasil=[foto_inat(local=None)]))
+        assert "local" not in r.foto(d, midia_regras).valor
+
+    @pytest.mark.parametrize(
+        "mudar",
+        [
+            {"categorias": ["Category:Birds illustrations"]},
+            {"artista": "Joseph Smit"},
+            {"licenca": "GFDL 1.2"},
+            {"artista": "No machine-readable author provided"},
+            {"artista": ""},
+            {"url": "http://upload.wikimedia.org/x.jpg"},
+        ],
+    )
+    def test_commons_recusado_passa_para_a_de_fora(self, midia_regras, mudar):
+        d = bem_te_vi(inaturalist=inat(mundo=[foto_inat(8)]), commons={**COMMONS, **mudar})
+        assert r.foto(d, midia_regras).prov.metodo == "mundo"
+
+    def test_licenca_url_http_do_commons_cai_na_do_arquivo(self, midia_regras):
+        c = {**COMMONS, "licenca_url": "http://creativecommons.org/licenses/by-sa/4.0"}
+        valor = r.foto(bem_te_vi(commons=c), midia_regras).valor
+        assert valor["licenca_url"] == "https://creativecommons.org/licenses/by-sa/4.0/"
+
+    def test_ficha_com_foto_e_ilustracao_tem_provs_separados(
+        self, vocab, bico, regras, midia_regras
+    ):
+        d = bem_te_vi(
+            inaturalist=inat(brasil=[foto_inat(7)]), birdalbum=ALBUM, birdalbum_por="ebird"
+        )
+        ficha = montar(d, vocab, bico, regras, birdalbum=(REPO, REF), midia_regras=midia_regras)
+        doc = ficha.species.to_mongo()
+        assert set(doc["midia"]) == {"foto", "url_wikiaves", "ilustracao"}
+        assert doc["midia"]["foto"]["fonte"] == "inaturalist"
+        assert doc["_prov"]["midia.foto"] == {
+            "fonte": "inaturalist",
+            "metodo": "brasil",
+            "ref": "regras_midia@1.1",
+        }
+        assert doc["_prov"]["midia"] == {"fonte": "wikiaves"}
+        assert set(doc["_prov"]) == campos_preenchidos(doc)
+
+
+# ---------------------------------------------------------------------------
+# Perfil (massa e dieta) e galeria de fotos
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def ficha_regras():
+    from avesrag_builder.core.regras_ficha import regras_ficha_padrao
+
+    return regras_ficha_padrao()
+
+
+class TestPerfil:
+    def test_massa_do_birdbase_com_a_origem(self):
+        campo = r.massa(bem_te_vi())
+        assert campo.valor == 61.5
+        assert (campo.prov.fonte, campo.prov.metodo) == ("birdbase", "massa")
+
+    def test_sem_birdbase_vale_o_avonet(self):
+        campo = r.massa(bem_te_vi(birdbase={"Primary Diet": "Omnivore"}))
+        assert (campo.valor, campo.prov.fonte) == (62.9, "avonet")  # 62,85 arredondado
+
+    def test_sem_massa_nao_ha_campo(self):
+        assert r.massa(bem_te_vi(avonet={}, birdbase={})) is None
+
+    def test_dieta_do_avonet_vence(self, ficha_regras):
+        campo = r.dieta(bem_te_vi(), ficha_regras)
+        assert campo.valor == "onívora"
+        assert (campo.prov.fonte, campo.prov.metodo) == ("avonet", "dieta")
+        assert campo.prov.ref == "regras_ficha@1.0"
+
+    def test_sem_avonet_vale_o_birdbase(self, ficha_regras):
+        d = bem_te_vi(avonet={}, birdbase={"Primary Diet": "Fruit"})
+        campo = r.dieta(d, ficha_regras)
+        assert (campo.valor, campo.prov.fonte) == ("frugívora", "birdbase")
+
+    @pytest.mark.parametrize("categoria", ["No Information", "Beeswax", "Desconhecida", None])
+    def test_categoria_sem_texto_nao_vira_campo(self, ficha_regras, categoria):
+        d = bem_te_vi(avonet={}, birdbase={"Primary Diet": categoria})
+        assert r.dieta(d, ficha_regras) is None
+
+    def test_a_ficha_leva_o_perfil_e_o_prov(self, vocab, bico, regras):
+        doc = montar(bem_te_vi(), vocab, bico, regras).species.to_mongo()
+        assert doc["perfil"] == {"massa_g": 61.5, "dieta": "onívora"}
+        assert {"perfil.massa_g", "perfil.dieta"} <= set(doc["_prov"])
+        assert set(doc["_prov"]) == campos_preenchidos(doc)
+
+    def test_sem_massa_nem_dieta_a_ficha_fica_sem_perfil(self, vocab, bico, regras):
+        d = bem_te_vi(avonet={}, birdbase={})
+        doc = montar(d, vocab, bico, regras).species.to_mongo()
+        assert "perfil" not in doc
+
+
+class TestGaleria:
+    def test_principal_e_as_outras_do_brasil_sem_repetir(self, midia_regras):
+        d = bem_te_vi(inaturalist=inat(brasil=[foto_inat(7), foto_inat(8), foto_inat(9)]))
+        principal = r.foto(d, midia_regras).valor
+        campo = r.galeria(d, principal, midia_regras)
+        assert [f["link"].rsplit("/", 1)[1] for f in campo.valor] == ["7", "8", "9"]
+        assert campo.prov == Prov(fonte="inaturalist", metodo="galeria", ref="regras_midia@1.1")
+
+    def test_para_no_limite_da_galeria(self, midia_regras):
+        d = bem_te_vi(inaturalist=inat(brasil=[foto_inat(i) for i in range(1, 9)]))
+        principal = r.foto(d, midia_regras).valor
+        assert len(r.galeria(d, principal, midia_regras).valor) == midia_regras.galeria == 4
+
+    def test_pula_a_foto_de_licenca_recusada(self, midia_regras):
+        ruim = {**foto_inat(8), "licenca": "cc-by-nc"}
+        d = bem_te_vi(inaturalist=inat(brasil=[foto_inat(7), ruim, foto_inat(9)]))
+        principal = r.foto(d, midia_regras).valor
+        links = [f["link"].rsplit("/", 1)[1] for f in r.galeria(d, principal, midia_regras).valor]
+        assert links == ["7", "9"]
+
+    def test_so_com_a_principal_nao_ha_galeria(self, midia_regras):
+        d = bem_te_vi(inaturalist=inat(brasil=[foto_inat(7)]))
+        assert r.galeria(d, r.foto(d, midia_regras).valor, midia_regras) is None
+
+    def test_sem_principal_nao_ha_galeria(self, midia_regras):
+        assert r.galeria(bem_te_vi(), None, midia_regras) is None
+
+    def test_a_principal_do_commons_vem_primeiro(self, midia_regras):
+        d = bem_te_vi(
+            inaturalist=inat(mundo=[foto_inat(8)]) | {"fotos_brasil": []}, commons=COMMONS
+        )
+        assert r.galeria(d, r.foto(d, midia_regras).valor, midia_regras) is None  # sem outras
+
+    def test_a_ficha_guarda_fotos_com_prov(self, vocab, bico, regras):
+        d = bem_te_vi(inaturalist=inat(brasil=[foto_inat(7), foto_inat(8)]))
+        doc = montar(d, vocab, bico, regras).species.to_mongo()
+        assert [f["link"][-1] for f in doc["midia"]["fotos"]] == ["7", "8"]
+        assert doc["midia"]["foto"] == doc["midia"]["fotos"][0]
+        assert doc["_prov"]["midia.fotos"]["metodo"] == "galeria"
         assert set(doc["_prov"]) == campos_preenchidos(doc)

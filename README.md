@@ -45,8 +45,10 @@ poetry run avesrag-builder ingest birdalbum
 poetry run avesrag-builder ingest ebird --piloto
 poetry run avesrag-builder ingest wikiaves --piloto
 
-# 3. Casamento das espécies entre as fontes
+# 3. Casamento das espécies entre as fontes e fotos com licença aberta (usam o registry)
 poetry run avesrag-builder resolve
+poetry run avesrag-builder ingest commons --piloto
+poetry run avesrag-builder ingest inaturalist --piloto
 
 # 4. Extração por LLM: envia um lote à OpenAI e espera o resultado
 poetry run avesrag-builder extract --piloto
@@ -73,6 +75,8 @@ Os passos 3 a 5 também rodam juntos com `poetry run avesrag-builder run --pilot
 | `ingest ebird --piloto` | segundos | — |
 | `ingest wikiaves --piloto` | ~50 min (437 páginas, ~7 s cada) | — |
 | `resolve` | ~2 s | — |
+| `ingest commons --piloto` | ~1 min | — |
+| `ingest inaturalist --piloto` | ~36 min (3 chamadas por espécie, 1 por segundo) | — |
 | `extract --piloto` | **até 24 h** de espera do lote (9 h 40 min no desenvolvimento) | ~US$ 0,30 |
 | `fuse`, `validate` | segundos | — |
 | `docs --piloto` | ~1 min | ~US$ 0,01 |
@@ -117,6 +121,8 @@ próximo passo: nenhum, o escopo está completo
 | Fichas `bloqueada` | 0 | 0 |
 | Documentos de busca | 1.156 | cerca de 3 por espécie apta |
 | `index --fumaca` | 5 de 5 | 5 de 5 no top 10 |
+
+Os números da coluna do desenvolvimento são os de uma reconstrução de 22/11, **sem as correções da curadoria** (`species_overrides`, que só existem no banco de quem as fez) e antes do mínimo de uma cor para `apta` (27/11, `config/regras_fusao.yaml`). Uma reconstrução limpa de hoje dá mais fichas `apta` que essas 387; a base do desenvolvimento, com a curadoria, tem 433 aptas e 1.292 documentos de busca (28/11). As faixas da coluna "Esperado" continuam valendo.
 
 O `index --fumaca` roda 5 descrições de teste ("bico enorme e colorido" → tucano, "ave enorme que corre no campo e não voa" → ema…) e diz em que posição a espécie esperada ficou. Se as faixas acima estiverem atendidas e uma consulta de fumaça falhar, o motivo é a variação do LLM nos textos de busca; o top 10 de cada consulta está em `reports/fumaca.tsv`.
 
@@ -170,6 +176,23 @@ poetry run avesrag-builder ingest wikiaves --piloto   # ~50 min (~7 s por págin
 ```
 
 **Rode o `wikiaves` por último:** ele usa o eBird para escolher as páginas e o BIRDBASE e o AVONET para casar os nomes.
+
+**Fotos, depois do `resolve`:** as fontes de foto não têm lista própria das aves do Brasil, então a busca parte das espécies do registry, pelo nome científico do eBird e, depois, pelo do WikiAves.
+
+```bash
+poetry run avesrag-builder ingest commons --piloto      # ~1 min: imagem P18 do Wikidata e metadados do Commons
+poetry run avesrag-builder ingest inaturalist --piloto  # ~36 min: até 5 fotos do Brasil e 5 de fora por espécie
+```
+
+**Textos do WikiAves colados à mão (opcional, depois do `resolve` e antes do `extract`):** quando a página coletada não traz o texto (ou traz pouco), a curadoria cola o texto da página na coleta temporária `revisao_texto_wikiaves` (página de curadoria do assistant), e esta etapa o divide em seções e grava em `raw_texto_manual`. Na extração, cada campo colado vale por cima do da página coletada, e o `raw_wikiaves` não muda. O relatório vai para `reports/texto_manual.tsv`. Esse texto tem trechos do WikiAves e não se publica (veja `planos/plano_texto_manual.md`).
+
+```bash
+poetry run avesrag-builder ingest texto_manual          # segundos: divide e grava; só as espécies coladas
+```
+
+O `inaturalist` pula as espécies já gravadas, e uma execução interrompida retoma de onde parou; `--refazer` baixa tudo de novo. As fotos seguem a ordem dos votos, mas quase todas as observações têm 0 votos, e no empate a ordem é a da API, que pode mudar com o tempo: no piloto, um `--refazer` uma hora depois da coleta trocou as fotos de 56 de 432 espécies.
+
+A foto do WikiAves não entra na ficha: o Termo de Uso do site proíbe a reprodução, e cada foto pertence ao seu autor. O app leva à página da espécie no WikiAves por link.
 
 <details>
 <summary>Mais detalhes</summary>
@@ -248,9 +271,9 @@ O `fuse` monta uma ficha por espécie em `species`: cada campo vem de uma fonte 
 - Valores do `b01`/`b02` cuja evidência não foi encontrada no texto são descartados aqui.
 - Reservas: sem comprimento, o tamanho sai da massa (BIRDBASE, depois AVONET); sem família na regra de bico, a dieta do AVONET e depois a do BIRDBASE; `onde_estava` e `grupo` sem valor no `b02` usam o AVONET e o BIRDBASE.
 - `species_occurrence` guarda os municípios e biomas com registro de cada espécie no eBird.
-- **Mídia:** `midia.foto` é a foto indicada do WikiAves; `midia.ilustracao` é uma ilustração do Bird Album, **gerada por IA**, com crédito e licença (CC BY 4.0). Ela é mídia secundária: serve de ilustração, nunca de confirmação da espécie, e o app deve exibi-la sempre com o rótulo de IA. O casamento é pelo código do eBird e, na falta dele, pelo nome científico.
+- **Mídia:** `midia.foto` é a foto principal, real e com licença aberta, escolhida pela ordem do `config/regras_midia.yaml`: iNaturalist do Brasil (a primeira foto válida das observações "research grade"), depois a imagem P18 do Commons (se for foto, e não ilustração ou exemplar de museu), depois iNaturalist de fora do Brasil. Cada foto traz `autor`, `licenca`, `licenca_url`, `link` (a página da foto na origem) e `credito`, pronto para exibir ("Foto: Fulano · CC BY 4.0 · iNaturalist"); a origem fica em `_prov["midia.foto"]`. A foto é opcional para `apta`. A foto do WikiAves nunca entra: `midia.url_wikiaves` é só o link para a página da espécie. `midia.ilustracao` é uma ilustração do Bird Album, **gerada por IA**, com crédito e licença (CC BY 4.0). Ela é mídia secundária: serve de ilustração, nunca de confirmação da espécie, e o app deve exibi-la sempre com o rótulo de IA. O casamento é pelo código do eBird e, na falta dele, pelo nome científico.
 - Rodar de novo não grava nada. Uma ficha que muda perde o `dq_status` até o próximo `validate`.
-- Relatórios: `reports/fuse.tsv` (de onde veio cada campo) e `reports/validate.tsv` (o que falta em cada incompleta).
+- Relatórios: `reports/fuse.tsv` (de onde veio cada campo, inclusive a foto, e a coluna `foto_licenca`) e `reports/validate.tsv` (o que falta em cada incompleta).
 
 </details>
 
@@ -319,6 +342,7 @@ Só as chaves de API são obrigatórias, e cada uma só é cobrada pelo comando 
 | `PILOTO_MUNICIPIO_IBGE` | `3170206` (Uberlândia, MG) | município do `--piloto` |
 | `WIKIAVES_MAX_ESPECIES` | `0` (sem limite) | limite do scraping |
 | `BIRDALBUM_REPO`, `BIRDALBUM_REF` | `alchaincyf/huashu-bird-sticker`, commit `fb4463b…` | repositório e commit fixo das ilustrações |
+| `HTTP_USER_AGENT` | `avesrag-dataset-builder/0.2 (python-requests)` | User-Agent das APIs públicas (Wikidata, Commons, iNaturalist); ponha um contato se quiser se identificar |
 | `AVESRAG_LOG_FILE` | — | grava o log também neste arquivo |
 
 </details>
@@ -332,8 +356,9 @@ A imagem `mongodb/mongodb-atlas-local:8.3.17` traz o `mongod` e o `mongot` (o pr
 - `config/vocabulario.yaml` define os valores aceitos, os sinônimos e os mapeamentos AVONET/BIRDBASE → vocabulário.
 - `config/regras_bico.yaml` define família → tipo de bico, dieta → tipo de bico e o perfil visual de cada tipo.
 - `config/regras_fusao.yaml` define os cortes de tamanho (por comprimento e, na falta dele, por massa) e o que uma ficha precisa ter para ser `apta`.
+- `config/regras_midia.yaml` define a foto de cada espécie: a ordem das fontes (iNaturalist do Brasil, Commons, iNaturalist de fora), as licenças aceitas (CC0, domínio público, CC BY e CC BY-SA; nada NC, ND ou GFDL), o modelo do crédito, o tamanho da foto do iNaturalist (`medium`) e como reconhecer, no Commons, uma ilustração ou um autor sem nome.
 
-Os três se validam ao carregar. Um valor inexistente, um sinônimo ambíguo ou um tipo de bico sem perfil faz o carregamento falhar, indicando onde está o erro.
+Os quatro se validam ao carregar. Um valor inexistente, um sinônimo ambíguo ou um tipo de bico sem perfil faz o carregamento falhar, indicando onde está o erro.
 
 ---
 
@@ -360,6 +385,7 @@ config/
 ├── vocabulario.yaml      # valores aceitos, sinônimos e mapeamentos
 ├── regras_bico.yaml      # tipo de bico e perfil visual
 ├── regras_fusao.yaml     # cortes de tamanho e critérios de apta
+├── regras_midia.yaml     # fontes, licenças e crédito da foto
 ├── consultas_fumaca.yaml # consultas de teste da busca (index --fumaca)
 └── prompts/              # b01_aparencia, b02_comportamento, b03_textos_busca
 src/avesrag_builder/
@@ -395,6 +421,8 @@ docs/legado/              # documentação e dados tratados da v1
 | [IBGE](https://www.ibge.gov.br/geociencias/informacoes-ambientais/vegetacao/15842-biomas.html) | bioma predominante de cada município (2024) | `Bioma_Predominante_por_Municipio_2024.xlsx` | dados abertos ([Decreto nº 8.777/2016](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2016/decreto/d8777.htm)): uso livre, inclusive comercial, citando a fonte |
 | [eBird](https://ebird.org/) | taxonomia (`speciesCode`) e espécies registradas por município | — (API, com a sua chave) | termos de uso da API do eBird |
 | [Bird Album](https://birdalbum.com/) ([repositório](https://github.com/alchaincyf/huashu-bird-sticker)) | ilustração de cada espécie, **gerada por IA** (mídia secundária) | — (baixado do GitHub num commit fixo) | ilustrações [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); dados MIT |
+| [Wikimedia Commons](https://commons.wikimedia.org/) (via [Wikidata](https://www.wikidata.org/), imagem P18) | foto de cada espécie (mídia principal) | — (API) | uma licença por imagem; só entram CC0, domínio público, CC BY e CC BY-SA (`config/regras_midia.yaml`), com o autor e o link de cada foto. Dados do Wikidata: CC0 |
+| [iNaturalist](https://www.inaturalist.org/) | foto de cada espécie (mídia principal; a do Brasil tem preferência), de observações "research grade" | — (API, sem chave) | uma licença por foto; só entram CC0, CC BY e CC BY-SA (`config/regras_midia.yaml`), com o autor e o link de cada foto |
 
 **Citações** (exigidas pela CC BY):
 - Pacheco, J. F. et al. (2021). Annotated checklist of the birds of Brazil by the Brazilian Ornithological Records Committee — second edition. *Ornithology Research* 29. Dados: [10.5281/zenodo.5138368](https://doi.org/10.5281/zenodo.5138368).
@@ -402,6 +430,7 @@ docs/legado/              # documentação e dados tratados da v1
 - Şekercioğlu, Ç. H. et al. (2025). BIRDBASE: a global dataset of avian biogeography, conservation, ecology and life history traits. *Scientific Data*. Dados: [10.6084/m9.figshare.27051040](https://doi.org/10.6084/m9.figshare.27051040).
 - IBGE (2024). Bioma Predominante por Município para Fins Estatísticos. Os biomas de cada espécie em `species_occurrence` são elaboração própria a partir desses dados, cruzados com os registros do eBird.
 - Ilustrações: "Bird stickers: huashu-bird-sticker by Huashu, CC BY 4.0", <https://github.com/alchaincyf/huashu-bird-sticker>. O crédito vai em cada ficha (`midia.ilustracao.credito` e `.link`).
+- Fotos (iNaturalist e Wikimedia Commons): cada uma com o seu autor e a sua licença, em `midia.foto.credito`, `.licenca_url` e `.link`. Quem exibe a foto exibe o crédito junto.
 
 A base gerada não é publicada: cada pessoa a reconstrói com as próprias chaves, porque ela contém trechos dos textos do WikiAves.
 

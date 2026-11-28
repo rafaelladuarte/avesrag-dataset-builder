@@ -24,9 +24,14 @@ CAMPOS_TOPO = (
     "status_ocorrencia",
     "iucn",
     "ocorrencia",
+    "descricao",
+    "comportamento",
+    "voz",
     "midia",
 )
 NIVEIS_TAXONOMIA = ("ordem", "familia", "genero")
+# Partes de `midia` com `_prov` próprio.
+MIDIA_COM_PROV = ("foto", "fotos", "ilustracao")
 
 
 def _valor(doc: dict[str, Any], caminho: str) -> Any:
@@ -44,15 +49,20 @@ def _preenchido(valor: Any) -> bool:
 
 def campos_preenchidos(doc: dict[str, Any]) -> set[str]:
     caminhos = {c for c in CAMPOS_TOPO if c != "midia" and _preenchido(_valor(doc, c))}
-    # `midia` (WikiAves) e `midia.ilustracao` (Bird Album) têm proveniências separadas.
+    # `midia` (link do WikiAves), `midia.foto` (iNaturalist ou Commons) e
+    # `midia.ilustracao` (Bird Album) têm proveniências separadas.
     midia = doc.get("midia") or {}
-    if any(_preenchido(v) for k, v in midia.items() if k != "ilustracao"):
+    if any(_preenchido(v) for k, v in midia.items() if k not in MIDIA_COM_PROV):
         caminhos.add("midia")
-    if _preenchido(midia.get("ilustracao")):
-        caminhos.add("midia.ilustracao")
+    for chave in MIDIA_COM_PROV:
+        if _preenchido(midia.get(chave)):
+            caminhos.add(f"midia.{chave}")
     for nome, valor in (doc.get("atributos") or {}).items():
         if _preenchido(valor):
             caminhos.add(f"atributos.{nome}")
+    for nome, valor in (doc.get("perfil") or {}).items():
+        if _preenchido(valor):
+            caminhos.add(f"perfil.{nome}")
     return caminhos
 
 
@@ -60,7 +70,7 @@ def _categoricos(doc: dict[str, Any], vocab: Vocabulario) -> list[str]:
     erros = []
     atributos = doc.get("atributos") or {}
     for nome, valor in atributos.items():
-        if nome in ("comprimento_cm", "cores_por_parte") or valor is None:
+        if nome in ("comprimento_cm", "cores_por_parte", "bico") or valor is None:
             continue
         if nome not in vocab.atributos:
             erros.append(f"atributos.{nome}: atributo fora do vocabulário")

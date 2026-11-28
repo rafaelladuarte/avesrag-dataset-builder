@@ -16,7 +16,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from avesrag_builder.core.models import Prov
+from avesrag_builder.core.regras_ficha import RegrasFicha
 from avesrag_builder.core.regras_fusao import RegrasFusao
+from avesrag_builder.core.regras_midia import RegrasMidia
 from avesrag_builder.core.vocabulario import RegrasBico, Vocabulario
 from avesrag_builder.ingest import birdalbum as ba
 
@@ -52,6 +54,9 @@ class DadosEspecie:
     ocorrencia: dict[str, Any] | None = None  # doc de species_occurrence
     birdalbum: dict[str, Any] | None = None  # `dados` do raw_birdalbum
     birdalbum_por: str | None = None  # como casou: "ebird" ou "nome"
+    inaturalist: dict[str, Any] | None = None  # `dados` do raw_inaturalist
+    commons: dict[str, Any] | None = None  # `dados` do raw_commons
+    overrides: dict[str, dict[str, Any]] = field(default_factory=dict)  # correções manuais
 
     @property
     def pagina(self) -> dict[str, Any]:
@@ -194,12 +199,124 @@ def iucn(d: DadosEspecie, vocab: Vocabulario) -> Campo | None:
 
 
 def midia(d: DadosEspecie) -> Campo | None:
+    """Só o link para a página do WikiAves. A foto do WikiAves não entra na ficha:
+    o Termo de Uso proíbe a reprodução (B8); a foto vem do iNaturalist ou do Commons."""
+    url = _texto(d.pagina.get("url"))
+    return Campo({"url_wikiaves": url}, Prov(fonte="wikiaves")) if url else None
+
+
+INAT_FOTO = "https://www.inaturalist.org/photos/{id}"
+
+
+def _https(url: Any) -> str | None:
+    texto = _texto(url)
+    return texto if texto and texto.startswith("https://") else None
+
+
+def _uma_foto_inaturalist(f: dict[str, Any], regras: RegrasMidia) -> dict[str, Any] | None:
+    """A foto, se tiver licença aceita, autor e URL https."""
+    licenca = regras.licenca_inaturalist(f.get("licenca"))
+    autor = _texto(f.get("autor")) or _texto(f.get("login"))
+    url = _https(f.get("url"))
+    if licenca is None or not regras.autor_valido(autor) or url is None:
+        return None
     valor = {
-        "foto": _texto(d.pagina.get("foto_mais_indicada")),
-        "url_wikiaves": _texto(d.pagina.get("url")),
+        "url": regras.url_inaturalist(url),
+        "autor": autor,
+        "licenca": licenca.nome,
+        "licenca_url": licenca.url,
+        "fonte": "inaturalist",
+        "link": INAT_FOTO.format(id=f["id"]),
+        "credito": regras.credito(autor, licenca.nome, "inaturalist"),
     }
-    valor = {k: v for k, v in valor.items() if v}
-    return Campo(valor, Prov(fonte="wikiaves")) if valor else None
+    if local := _texto(f.get("local")):
+        valor["local"] = local
+    return valor
+
+
+def _foto_inaturalist(fotos: list[dict[str, Any]], regras: RegrasMidia) -> dict[str, Any] | None:
+    """A primeira foto válida da lista (licença aceita, autor, URL https)."""
+    for f in fotos:
+        if valor := _uma_foto_inaturalist(f, regras):
+            return valor
+    return None
+
+
+def _foto_commons(c: dict[str, Any], regras: RegrasMidia) -> dict[str, Any] | None:
+    """A P18, se for foto, com licença aceita, autor legível e URLs https."""
+    licenca = regras.licenca_commons(c.get("licenca"))
+    autor = regras.texto_autor_commons(c.get("artista"))
+    url, pagina = _https(c.get("url")), _https(c.get("pagina"))
+    if licenca is None or url is None or pagina is None or not regras.autor_valido(autor):
+        return None
+    if regras.nao_e_foto_commons(c.get("categorias") or [], c.get("artista")):
+        return None
+    return {
+        "url": url,
+        "autor": autor,
+        "licenca": licenca.nome,
+        # Licença portada para um país: vale a URL que o Commons informa.
+        "licenca_url": _https(c.get("licenca_url")) or licenca.url,
+        "fonte": "commons",
+        "link": pagina,
+        "credito": regras.credito(autor, licenca.nome, "commons"),
+    }
+
+
+def foto(d: DadosEspecie, regras: RegrasMidia) -> Campo | None:
+    """Foto principal (`midia.foto`): a primeira fonte da ordem do regras_midia.yaml
+    com uma foto válida. Nunca a do WikiAves (B8)."""
+    for fonte, metodo in regras.ordem:
+        valor = None
+        if fonte == "inaturalist" and d.inaturalist:
+            lista = "fotos_brasil" if metodo == "brasil" else "fotos_mundo"
+            valor = _foto_inaturalist(d.inaturalist.get(lista) or [], regras)
+        elif fonte == "commons" and d.commons:
+            valor = _foto_commons(d.commons, regras)
+        if valor:
+            return Campo(
+                valor, Prov(fonte=fonte, metodo=metodo, ref=f"regras_midia@{regras.versao}")
+            )
+    return None
+
+
+def fotos_candidatas(d: DadosEspecie, regras: RegrasMidia) -> list[tuple[str, dict[str, Any]]]:
+    """Todas as fotos válidas que a curadoria pode escolher: (origem, foto), na ordem das
+    regras. Origem: `brasil`, `mundo` (iNaturalist) ou `p18` (Commons). Sem repetir o link."""
+    vistos: set[str] = set()
+    saida: list[tuple[str, dict[str, Any]]] = []
+    for fonte, metodo in regras.ordem:
+        if fonte == "inaturalist" and d.inaturalist:
+            lista = "fotos_brasil" if metodo == "brasil" else "fotos_mundo"
+            achadas = [_uma_foto_inaturalist(f, regras) for f in d.inaturalist.get(lista) or []]
+        elif fonte == "commons" and d.commons:
+            achadas = [_foto_commons(d.commons, regras)]
+        else:
+            continue
+        for foto in achadas:
+            if foto and foto["link"] not in vistos:
+                vistos.add(foto["link"])
+                saida.append((metodo, foto))
+    return saida
+
+
+def galeria(d: DadosEspecie, principal: dict[str, Any] | None, regras: RegrasMidia) -> Campo | None:
+    """`midia.fotos`: a principal e as outras fotos válidas do iNaturalist do Brasil, até
+    `regras.galeria`. Sem principal não há galeria; só com a principal, também não."""
+    if principal is None or regras.galeria < 2:
+        return None
+    fotos = [principal]
+    for f in (d.inaturalist or {}).get("fotos_brasil") or []:
+        if len(fotos) >= regras.galeria:
+            break
+        valor = _uma_foto_inaturalist(f, regras)
+        if valor and valor["link"] not in {x["link"] for x in fotos}:
+            fotos.append(valor)
+    if len(fotos) < 2:
+        return None
+    return Campo(
+        fotos, Prov(fonte="inaturalist", metodo="galeria", ref=f"regras_midia@{regras.versao}")
+    )
 
 
 def ilustracao(d: DadosEspecie, repo: str, ref: str) -> Campo | None:
@@ -267,6 +384,27 @@ def massa_g(d: DadosEspecie) -> tuple[float, str] | None:
         if massa:
             return massa, fonte
     return None
+
+
+def massa(d: DadosEspecie) -> Campo | None:
+    """`perfil.massa_g`: Average Mass do BIRDBASE; senão, Mass do AVONET (em gramas)."""
+    achada = massa_g(d)
+    if achada is None:
+        return None
+    valor, fonte = achada
+    return Campo(round(valor, 1), Prov(fonte=fonte, metodo="massa"))
+
+
+def dieta(d: DadosEspecie, regras: RegrasFicha) -> Campo | None:
+    """`perfil.dieta`: o texto da dieta pela tabela de `config/regras_ficha.yaml`."""
+    achada = regras.dieta(
+        _texto((d.avonet or {}).get("Trophic.Niche")),
+        _texto((d.birdbase or {}).get("Primary Diet")),
+    )
+    if achada is None:
+        return None
+    texto, fonte = achada
+    return Campo(texto, Prov(fonte=fonte, metodo="dieta", ref=f"regras_ficha@{regras.versao}"))
 
 
 def tamanho(
@@ -340,6 +478,27 @@ def bico_tipo(d: DadosEspecie, familia: str | None, bico: RegrasBico) -> Campo |
         if tipo:
             return Campo(tipo, Prov(fonte=fonte))
     return None
+
+
+def bico_medido(d: DadosEspecie, bico: RegrasBico) -> Campo | None:
+    """Comprimento e espessura do bico pelas medidas do AVONET, relativas à massa.
+
+    Sem as três medidas, ou com a medida inferida pelo AVONET (`Inference`), não preenche:
+    a ficha segue com o perfil do `bico_tipo`."""
+    dados = d.avonet or {}
+    if _texto(dados.get("Inference")) == "YES":
+        return None
+    culmen, fundo, massa = (
+        _numero(dados.get(c)) for c in ("Beak.Length_Culmen", "Beak.Depth", "Mass")
+    )
+    if not culmen or not fundo or not massa:  # `_numero` já recusa zero e negativo
+        return None
+    escala = massa ** (1 / 3)
+    valor = {
+        "comprimento": bico.classe_medida("comprimento", culmen / escala),
+        "espessura": bico.classe_medida("espessura", fundo / escala),
+    }
+    return Campo(valor, Prov(fonte="avonet", metodo="medida"))
 
 
 # ---------------------------------------------------------------------------

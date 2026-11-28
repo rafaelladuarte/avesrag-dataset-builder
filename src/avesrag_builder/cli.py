@@ -32,6 +32,9 @@ class Fonte(str, Enum):
     ebird = "ebird"
     ibge = "ibge"
     birdalbum = "birdalbum"
+    commons = "commons"
+    inaturalist = "inaturalist"
+    texto_manual = "texto_manual"
 
 
 def nao_implementado(comando: str, marco: str) -> None:
@@ -62,12 +65,17 @@ def principal(
 def ingest(
     fonte: Fonte = typer.Argument(..., help="Fonte a ingerir."),
     piloto: bool = typer.Option(
-        False, "--piloto", help="ebird e wikiaves: só o município do piloto e as suas espécies."
+        False,
+        "--piloto",
+        help="ebird, wikiaves, commons e inaturalist: só o município do piloto e as suas espécies.",
     ),
     refazer: bool = typer.Option(
         False,
         "--refazer",
-        help="ebird e wikiaves: baixa de novo o que já está em raw_ebird ou raw_wikiaves.",
+        help=(
+            "ebird, wikiaves e inaturalist: baixa de novo o que já está em raw_ebird, "
+            "raw_wikiaves ou raw_inaturalist."
+        ),
     ),
     limite: int = typer.Option(
         0, "--limite", min=0, help="wikiaves: no máximo N páginas nesta execução (0 = sem limite)."
@@ -84,6 +92,7 @@ def ingest(
     from avesrag_builder.core.settings import MissingSettingError
     from avesrag_builder.db.connection import get_db
     from avesrag_builder.ingest.base import IdDuplicado
+    from avesrag_builder.ingest.escopo import RegistryVazio
 
     modulo = import_module(f"avesrag_builder.ingest.{fonte.value}")
     ingerir = getattr(modulo, "ingerir", None)
@@ -99,7 +108,14 @@ def ingest(
 
     try:
         resultados = ingerir(get_db(), **kwargs)
-    except (MissingSettingError, IdDuplicado, PyMongoError, InvalidDocument, RequestException) as e:
+    except (
+        MissingSettingError,
+        IdDuplicado,
+        RegistryVazio,
+        PyMongoError,
+        InvalidDocument,
+        RequestException,
+    ) as e:
         typer.echo(f"Falhou: {e}", err=True)
         raise typer.Exit(code=1) from e
 

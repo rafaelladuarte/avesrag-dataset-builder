@@ -18,7 +18,7 @@ DOMINIOS = ("aparencia", "comportamento_ambiente", "voz_habitos")
 
 # Atributos da ficha que não viram filtro: o número e a lista de pares (parte, cor),
 # que o índice não consegue filtrar como valor simples.
-FORA_DOS_FILTROS = ("comprimento_cm", "cores_por_parte")
+FORA_DOS_FILTROS = ("comprimento_cm", "cores_por_parte", "bico")
 CHAVES_FILTRO = (
     *(nome for nome in Atributos.model_fields if nome not in FORA_DOS_FILTROS),
     "familia",
