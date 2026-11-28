@@ -151,6 +151,7 @@ O pipeline é uma sequência de comandos. Três regras valem para todos:
 | `validate` | classifica as fichas em apta, incompleta ou bloqueada | `_meta.dq_status` |
 | `docs` | gera os documentos de busca das espécies aptas | `species_retrieval_docs` |
 | `index` | cria os índices de busca (`--fumaca` roda as consultas de teste) | índices do MongoDB |
+| `publicar --uri` | copia `species` e `species_retrieval_docs` para outro MongoDB (o do beta) e prepara a busca lá | o banco de destino |
 | `status` | mostra o estado de cada etapa e o próximo passo | — |
 | `run [--piloto]` | roda do `resolve` ao `index` | — |
 
@@ -297,6 +298,15 @@ Cada espécie apta ganha até três documentos (`aparencia`, `comportamento_ambi
 - As consultas de fumaça ficam em `config/consultas_fumaca.yaml`; o resultado vai para `reports/fumaca.tsv`.
 
 </details>
+
+### Publicar a base para o beta
+
+```bash
+export AVESRAG_PUBLICAR_URI='mongodb+srv://...'   # a URI do banco do beta (fica fora do histórico com um espaço antes, ou num gerenciador)
+poetry run avesrag-builder publicar               # copia, cria os índices lá e confere
+```
+
+Sobem só `species` e `species_retrieval_docs`: nada das `raw_*`, da extração nem da curadoria. A cópia substitui por `_id` e apaga o que só existe no destino, então rodar de novo (depois de uma curadoria) mantém os índices de lá e o beta nunca vê a base vazia. No fim, o comando roda uma `$vectorSearch` (com um vetor que já está na base, sem custo) e uma `$search` no destino. Ele recusa publicar no próprio banco de origem.
 
 ---
 

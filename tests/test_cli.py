@@ -6,7 +6,18 @@ from typer.testing import CliRunner
 from avesrag_builder import __version__
 from avesrag_builder.cli import app
 
-COMANDOS = ["ingest", "resolve", "extract", "fuse", "validate", "docs", "index", "status", "run"]
+COMANDOS = [
+    "ingest",
+    "resolve",
+    "extract",
+    "fuse",
+    "validate",
+    "docs",
+    "index",
+    "publicar",
+    "status",
+    "run",
+]
 FONTES = ["wikiaves", "avonet", "birdbase", "cbro", "ebird", "ibge", "birdalbum"]
 
 runner = CliRunner()

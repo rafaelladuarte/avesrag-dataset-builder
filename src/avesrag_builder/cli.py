@@ -321,6 +321,54 @@ def index(
 
 
 @app.command()
+def publicar(
+    uri: str = typer.Option(
+        ...,
+        "--uri",
+        envvar="AVESRAG_PUBLICAR_URI",
+        help="URI do MongoDB de destino (ex.: o Atlas do beta). Prefira a variável "
+        "AVESRAG_PUBLICAR_URI, para a senha não ficar no histórico do terminal.",
+        show_default=False,
+    ),
+    banco: str | None = typer.Option(
+        None, "--banco", help="Banco no destino (padrão: o MONGODB_DATABASE daqui)."
+    ),
+    sem_indices: bool = typer.Option(
+        False, "--sem-indices", help="Só copia; não cria nem confere os índices de busca."
+    ),
+) -> None:
+    """Copia species e species_retrieval_docs para outro MongoDB e prepara a busca lá (P4).
+
+    Só essas duas collections sobem (nada das raw_*, da extração nem da curadoria). Rode de novo
+    depois de cada curadoria: a cópia substitui por _id e mantém os índices do destino.
+    """
+    from pymongo import MongoClient
+    from pymongo.errors import PyMongoError
+
+    from avesrag_builder.core.settings import get_settings
+    from avesrag_builder.db.connection import get_db
+    from avesrag_builder.db.publicar import PublicacaoRecusada, mesmo_banco
+    from avesrag_builder.db.publicar import publicar as publicar_base
+
+    settings = get_settings()
+    banco = banco or settings.MONGODB_DATABASE
+    if mesmo_banco(settings.MONGODB_URI, settings.MONGODB_DATABASE, uri, banco):
+        typer.echo("Falhou: o destino é o próprio banco de origem.", err=True)
+        raise typer.Exit(code=2)
+    cliente = MongoClient(uri, serverSelectionTimeoutMS=10_000)
+    try:
+        resultado = publicar_base(get_db(), cliente[banco], com_indices=not sem_indices)
+    except (PublicacaoRecusada, PyMongoError) as e:
+        typer.echo(f"Falhou: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    finally:
+        cliente.close()
+    typer.echo(f"destino: banco {banco!r}")
+    for linha in resultado.linhas():
+        typer.echo(linha)
+
+
+@app.command()
 def status(piloto: bool = OPCAO_PILOTO) -> None:
     """Mostra o estado de cada etapa e o próximo passo (só lê o banco; sem chave de API)."""
     from pymongo.errors import PyMongoError
