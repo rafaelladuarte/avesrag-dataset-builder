@@ -122,6 +122,8 @@ próximo passo: nenhum, o escopo está completo
 | Documentos de busca | 1.156 | cerca de 3 por espécie apta |
 | `index --fumaca` | 5 de 5 | 5 de 5 no top 10 |
 
+Os números da coluna do desenvolvimento são os de uma reconstrução de 22/11, **sem as correções da curadoria** (`species_overrides`, que só existem no banco de quem as fez) e antes do mínimo de uma cor para `apta` (27/11, `config/regras_fusao.yaml`). Uma reconstrução limpa de hoje dá mais fichas `apta` que essas 387; a base do desenvolvimento, com a curadoria, tem 433 aptas e 1.292 documentos de busca (28/11). As faixas da coluna "Esperado" continuam valendo.
+
 O `index --fumaca` roda 5 descrições de teste ("bico enorme e colorido" → tucano, "ave enorme que corre no campo e não voa" → ema…) e diz em que posição a espécie esperada ficou. Se as faixas acima estiverem atendidas e uma consulta de fumaça falhar, o motivo é a variação do LLM nos textos de busca; o top 10 de cada consulta está em `reports/fumaca.tsv`.
 
 ---
