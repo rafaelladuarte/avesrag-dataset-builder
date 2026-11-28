@@ -205,3 +205,4 @@ reports/*
 *.ua/
 
 avesrag-dataset-builder/docs/guias/
+docs/guias/*.pdf
