@@ -261,6 +261,7 @@ def montar(
         "cores_por_parte": por_parte,
         "marcas": r.lista_llm(d, r.B01, "marcas", vocab, descartes),
         "bico_tipo": r.bico_tipo(d, familia, bico),
+        "bico": r.bico_medido(d, bico),
         "cauda": r.lista_llm(d, r.B01, "cauda", vocab, descartes),
         "ambiente": r.ambiente(d, vocab, descartes),
         "onde_estava": r.onde_estava(d, vocab, descartes),
@@ -270,7 +271,7 @@ def montar(
     }
     doc["atributos"] = {nome: usar(f"atributos.{nome}", c) for nome, c in campos.items()}
     if d.overrides:  # a curadoria vence todas as fontes
-        res = ov.aplicar(doc, prov, d.overrides, vocab, midia_regras)
+        res = ov.aplicar(doc, prov, d.overrides, vocab, midia_regras, bico)
         descartes.somar(OVERRIDES, len(res.erros))
     doc["_prov"] = prov
     doc["_meta"] = Meta(built_at=agora or datetime.now(UTC))

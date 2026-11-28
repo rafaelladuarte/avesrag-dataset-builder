@@ -480,6 +480,27 @@ def bico_tipo(d: DadosEspecie, familia: str | None, bico: RegrasBico) -> Campo |
     return None
 
 
+def bico_medido(d: DadosEspecie, bico: RegrasBico) -> Campo | None:
+    """Comprimento e espessura do bico pelas medidas do AVONET, relativas à massa.
+
+    Sem as três medidas, ou com a medida inferida pelo AVONET (`Inference`), não preenche:
+    a ficha segue com o perfil do `bico_tipo`."""
+    dados = d.avonet or {}
+    if _texto(dados.get("Inference")) == "YES":
+        return None
+    culmen, fundo, massa = (
+        _numero(dados.get(c)) for c in ("Beak.Length_Culmen", "Beak.Depth", "Mass")
+    )
+    if not culmen or not fundo or not massa:  # `_numero` já recusa zero e negativo
+        return None
+    escala = massa ** (1 / 3)
+    valor = {
+        "comprimento": bico.classe_medida("comprimento", culmen / escala),
+        "espessura": bico.classe_medida("espessura", fundo / escala),
+    }
+    return Campo(valor, Prov(fonte="avonet", metodo="medida"))
+
+
 # ---------------------------------------------------------------------------
 # Comportamento (b02 + planilhas)
 # ---------------------------------------------------------------------------

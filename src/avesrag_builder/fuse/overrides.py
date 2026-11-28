@@ -15,9 +15,9 @@ from typing import Any, Literal
 
 from avesrag_builder.core.models import Foto, Prov
 from avesrag_builder.core.regras_midia import RegrasMidia, regras_midia_padrao
-from avesrag_builder.core.vocabulario import Vocabulario
+from avesrag_builder.core.vocabulario import RegrasBico, Vocabulario, regras_bico_padrao
 
-Tipo = Literal["lista", "pares", "escolha", "numero", "texto_curto", "texto_longo", "fotos"]
+Tipo = Literal["lista", "pares", "escolha", "bico", "numero", "texto_curto", "texto_longo", "fotos"]
 
 # Atributos de lista do vocabulário (o mesmo nome no vocabulário e na ficha).
 LISTAS = (
@@ -39,6 +39,7 @@ EDITAVEIS: dict[str, Tipo] = {
     **{f"atributos.{nome}": "lista" for nome in LISTAS},
     "atributos.cores_por_parte": "pares",
     "atributos.bico_tipo": "escolha",
+    "atributos.bico": "bico",
     "perfil.massa_g": "numero",
     "perfil.dieta": "texto_curto",
     "descricao": "texto_longo",
@@ -66,6 +67,21 @@ class OverrideInvalido(ValueError):
 
 def _unicos(valores: list[str]) -> list[str]:
     return list(dict.fromkeys(valores))
+
+
+def _validar_bico(caminho: str, valor: Any, bico: RegrasBico) -> dict[str, str]:
+    """`{comprimento, espessura}` com valores de `dimensoes`; pode trazer só uma das duas."""
+    dimensoes = ("comprimento", "espessura")
+    if not isinstance(valor, Mapping) or not valor or not set(valor) <= set(dimensoes):
+        raise OverrideInvalido(f"{caminho}: use comprimento e/ou espessura")
+    saida = {}
+    for dim in dimensoes:
+        if dim not in valor:
+            continue
+        if valor[dim] not in bico.arquivo.dimensoes[dim]:
+            raise OverrideInvalido(f"{caminho}: {valor[dim]!r} não é um valor de {dim} do bico")
+        saida[dim] = valor[dim]
+    return saida
 
 
 def _validar_fotos(caminho: str, valor: Any, regras: RegrasMidia) -> list[dict[str, Any]]:
@@ -99,7 +115,11 @@ def _validar_fotos(caminho: str, valor: Any, regras: RegrasMidia) -> list[dict[s
 
 
 def validar_valor(
-    caminho: str, valor: Any, vocab: Vocabulario, midia: RegrasMidia | None = None
+    caminho: str,
+    valor: Any,
+    vocab: Vocabulario,
+    midia: RegrasMidia | None = None,
+    bico: RegrasBico | None = None,
 ) -> Any:
     """O valor normalizado para gravar na ficha; `None` (remover o campo) passa direto."""
     tipo = EDITAVEIS.get(caminho)
@@ -135,6 +155,8 @@ def validar_valor(
             vistos.add(item["parte"])
             saida.append({"parte": item["parte"], "cor": item["cor"]})
         return sorted(saida, key=lambda i: partes.index(i["parte"]))
+    if tipo == "bico":
+        return _validar_bico(caminho, valor, bico or regras_bico_padrao())
     if tipo == "escolha":
         if not isinstance(valor, str) or not vocab.contem("bico_tipo", valor):
             raise OverrideInvalido(f"{caminho}: {valor!r} não é um tipo de bico do vocabulário")
@@ -193,13 +215,14 @@ def aplicar(
     overrides: Mapping[str, Mapping[str, Any]],
     vocab: Vocabulario,
     midia: RegrasMidia | None = None,
+    bico: RegrasBico | None = None,
 ) -> ResultadoOverrides:
     """Aplica as correções em `doc` e em `prov` (no lugar). Correção inválida é ignorada."""
     res = ResultadoOverrides([], [])
     for caminho in sorted(overrides):
         entrada = overrides[caminho]
         try:
-            valor = validar_valor(caminho, entrada.get("valor"), vocab, midia)
+            valor = validar_valor(caminho, entrada.get("valor"), vocab, midia, bico)
         except OverrideInvalido as e:
             res.erros.append((caminho, str(e)))
             continue
@@ -217,6 +240,8 @@ def aplicar(
                 _remover(doc, "midia.fotos")
                 prov.pop("midia.fotos", None)
         else:
+            if caminho == "atributos.bico":  # a correção de uma dimensão mantém a outra medida
+                valor = {**((doc.get("atributos") or {}).get("bico") or {}), **valor}
             _definir(doc, caminho, valor)
             prov[caminho] = _prov_manual(entrada)
         res.aplicados.append(caminho)

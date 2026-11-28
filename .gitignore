@@ -203,3 +203,5 @@ reports/*
 !reports/.gitkeep
 
 *.ua/
+
+avesrag-dataset-builder/docs/guias/

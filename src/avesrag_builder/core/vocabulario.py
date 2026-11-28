@@ -129,8 +129,19 @@ class MapeamentoDieta(_Base):
     valores: dict[str, str | None]
 
 
+class CortesMedida(_Base):
+    """`valores` tem um item a mais que `cortes`: abaixo do 1º corte, entre cada par, acima do último."""
+
+    cortes: list[float] = Field(min_length=1)
+    valores: list[str] = Field(min_length=2)
+    # Grupos de valores que as pessoas não distinguem ("longo" e "muito longo"): na pontuação,
+    # uma ficha com um deles aceita todos do grupo. Não muda o valor gravado na ficha.
+    equivalentes: list[list[str]] = Field(default_factory=list)
+
+
 class RegrasBicoArquivo(_Base):
     versao: str
+    medidas: dict[str, CortesMedida]
     por_familia: dict[str, str]
     por_dieta: dict[str, MapeamentoDieta]
     dimensoes: dict[str, list[str]]
@@ -340,6 +351,25 @@ class RegrasBico:
         if set(arquivo.dimensoes) != dimensoes_esperadas:
             erros.append(f"dimensoes: esperado exatamente {sorted(dimensoes_esperadas)}")
 
+        if set(arquivo.medidas) != {"comprimento", "espessura"}:
+            erros.append("medidas: esperado exatamente comprimento e espessura")
+        for dimensao, medida in arquivo.medidas.items():
+            if len(medida.valores) != len(medida.cortes) + 1:
+                erros.append(f"medidas.{dimensao}: precisa de um valor a mais que os cortes")
+            for grupo in medida.equivalentes:
+                if len(grupo) < 2 or any(v not in medida.valores for v in grupo):
+                    erros.append(
+                        f"medidas.{dimensao}.equivalentes: {grupo}: use 2 ou mais valores de `valores`"
+                    )
+            vistos = [v for grupo in medida.equivalentes for v in grupo]
+            if len(vistos) != len(set(vistos)):
+                erros.append(f"medidas.{dimensao}.equivalentes: um valor está em dois grupos")
+            if medida.cortes != sorted(set(medida.cortes)):
+                erros.append(f"medidas.{dimensao}.cortes: use números crescentes e sem repetição")
+            for valor in medida.valores:
+                if valor not in arquivo.dimensoes.get(dimensao, []):
+                    erros.append(f"medidas.{dimensao}: {valor!r} não está em dimensoes.{dimensao}")
+
         for tipo in sorted(tipos - set(arquivo.perfil_visual)):
             erros.append(f"perfil_visual: falta o perfil de {tipo!r}")
         for tipo, perfil in arquivo.perfil_visual.items():
@@ -365,6 +395,19 @@ class RegrasBico:
         except KeyError:
             raise KeyError(f"mapeamento de dieta desconhecido: {origem!r}") from None
         return mapa.valores.get(valor_fonte)
+
+    def classe_medida(self, dimensao: str, razao: float) -> str:
+        """Valor do vocabulário para a razão medida (os cortes são `medidas` no YAML)."""
+        medida = self.arquivo.medidas[dimensao]
+        return medida.valores[sum(razao >= corte for corte in medida.cortes)]
+
+    def equivalentes(self, dimensao: str, valor: str) -> list[str]:
+        """O valor medido e os que as pessoas não distinguem dele (sempre inclui o próprio)."""
+        medida = self.arquivo.medidas.get(dimensao)
+        for grupo in medida.equivalentes if medida else []:
+            if valor in grupo:
+                return list(grupo)
+        return [valor]
 
     def perfil(self, tipo: str) -> PerfilBico:
         return self.arquivo.perfil_visual[tipo]

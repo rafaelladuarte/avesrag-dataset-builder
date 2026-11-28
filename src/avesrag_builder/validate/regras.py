@@ -70,7 +70,7 @@ def _categoricos(doc: dict[str, Any], vocab: Vocabulario) -> list[str]:
     erros = []
     atributos = doc.get("atributos") or {}
     for nome, valor in atributos.items():
-        if nome in ("comprimento_cm", "cores_por_parte") or valor is None:
+        if nome in ("comprimento_cm", "cores_por_parte", "bico") or valor is None:
             continue
         if nome not in vocab.atributos:
             erros.append(f"atributos.{nome}: atributo fora do vocabulário")

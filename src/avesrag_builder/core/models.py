@@ -230,6 +230,13 @@ class CorPorParte(MongoModel):
     cor: TextoNaoVazio
 
 
+class Bico(MongoModel):
+    """Forma do bico medida (AVONET): valores de `dimensoes` do `regras_bico.yaml`."""
+
+    comprimento: str | None = None
+    espessura: str | None = None
+
+
 class Atributos(MongoModel):
     tamanho: list[str] | None = None
     comprimento_cm: float | None = Field(default=None, gt=0)
@@ -237,6 +244,7 @@ class Atributos(MongoModel):
     cores_por_parte: list[CorPorParte] | None = None
     marcas: list[str] | None = None
     bico_tipo: str | None = None
+    bico: Bico | None = None
     cauda: list[str] | None = None
     ambiente: list[str] | None = None
     onde_estava: list[str] | None = None

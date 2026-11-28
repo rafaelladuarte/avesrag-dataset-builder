@@ -203,6 +203,59 @@ class TestBico:
         assert r.bico_tipo(d, "Tyrannidae", bico) is None
 
 
+class TestBicoMedido:
+    @staticmethod
+    def _avonet(culmen, fundo, massa, **extra):
+        return {"Beak.Length_Culmen": culmen, "Beak.Depth": fundo, "Mass": massa, **extra}
+
+    @pytest.mark.parametrize(
+        "culmen, fundo, massa, esperado",
+        [
+            # Medidas reais do AVONET (mm e g).
+            (29.3, 9.1, 62.85, {"comprimento": "medio", "espessura": "intermediario"}),  # bem-te-vi
+            (24.6, 2.8, 9.0, {"comprimento": "longo", "espessura": "fino"}),  # beija-flor-tesoura
+            (
+                181.1,
+                55.9,
+                618.0,
+                {"comprimento": "muito_longo", "espessura": "muito_grosso"},
+            ),  # tucano-toco
+            (
+                126.3,
+                18.1,
+                871.3,
+                {"comprimento": "muito_longo", "espessura": "intermediario"},
+            ),  # garça-branca
+            (13.6, 6.5, 20.3, {"comprimento": "curto", "espessura": "grosso"}),  # tico-tico
+            (23.4, 4.8, 46.4, {"comprimento": "medio", "espessura": "fino"}),  # joão-de-barro
+        ],
+    )
+    def test_classes(self, bico, culmen, fundo, massa, esperado):
+        d = bem_te_vi(avonet=self._avonet(culmen, fundo, massa))
+        campo = r.bico_medido(d, bico)
+        assert campo.valor == esperado
+        assert (campo.prov.fonte, campo.prov.metodo) == ("avonet", "medida")
+
+    def test_nao_depende_do_tamanho_da_ave(self, bico):
+        # Mesma forma, massa 8x maior (dimensões 2x): a classe não muda.
+        pequeno = r.bico_medido(bem_te_vi(avonet=self._avonet(29.3, 9.1, 62.85)), bico)
+        grande = r.bico_medido(bem_te_vi(avonet=self._avonet(58.6, 18.2, 502.8)), bico)
+        assert pequeno.valor == grande.valor
+
+    def test_medida_inferida_nao_vale(self, bico):
+        d = bem_te_vi(avonet=self._avonet(29.3, 9.1, 62.85, Inference="YES"))
+        assert r.bico_medido(d, bico) is None
+
+    @pytest.mark.parametrize("faltando", ["Beak.Length_Culmen", "Beak.Depth", "Mass"])
+    def test_sem_uma_das_medidas(self, bico, faltando):
+        avonet = self._avonet(29.3, 9.1, 62.85)
+        avonet[faltando] = None
+        assert r.bico_medido(bem_te_vi(avonet=avonet), bico) is None
+
+    def test_sem_avonet(self, bico):
+        assert r.bico_medido(bem_te_vi(avonet=None), bico) is None
+
+
 class TestTamanho:
     def test_comprimento_e_a_media_arredondada(self, regras):
         campo = r.comprimento_cm(bem_te_vi(), regras, r.Descartes())

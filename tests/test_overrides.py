@@ -40,6 +40,10 @@ class TestValidar:
             ("atributos.comprimento_cm", 20),
             ("nomes.pt", ["x"]),
             ("atributos.bico_tipo", "colher"),
+            ("atributos.bico", {}),
+            ("atributos.bico", {"comprimento": "gigante"}),
+            ("atributos.bico", {"curvatura": "reto"}),
+            ("atributos.bico", "longo"),
             (
                 "atributos.cores_por_parte",
                 [{"parte": "asas", "cor": "azul"}, {"parte": "asas", "cor": "preto"}],
@@ -67,6 +71,10 @@ class TestValidar:
         )
         assert [p["parte"] for p in pares] == ["cabeca", "asas"]  # ordem das partes no vocabulário
         assert ov.validar_valor("atributos.bico_tipo", "frugivoro", vocab) == "frugivoro"
+        bico = ov.validar_valor(
+            "atributos.bico", {"espessura": "fino", "comprimento": "curto"}, vocab
+        )
+        assert bico == {"comprimento": "curto", "espessura": "fino"}
         assert ov.validar_valor("perfil.massa_g", 62.84, vocab) == 62.8
         assert ov.validar_valor("perfil.dieta", " onívora   estrita ", vocab) == "onívora estrita"
         assert ov.validar_valor("descricao", "  Ave comum.  ", vocab) == "Ave comum."
@@ -107,6 +115,18 @@ class TestAplicar:
         doc = {"atributos": {}, "perfil": None}
         ov.aplicar(doc, {}, {"perfil.massa_g": entrada(70)}, vocab)
         assert doc["perfil"] == {"massa_g": 70.0}
+
+    def test_bico_corrigido_mantem_a_dimensao_medida(self, vocab):
+        doc = {"atributos": {"bico": {"comprimento": "longo", "espessura": "grosso"}}}
+        prov = {}
+        ov.aplicar(doc, prov, {"atributos.bico": entrada({"comprimento": "curto"})}, vocab)
+        assert doc["atributos"]["bico"] == {"comprimento": "curto", "espessura": "grosso"}
+        assert prov["atributos.bico"].fonte == "manual"
+
+    def test_bico_sem_medida_aceita_so_a_dimensao_corrigida(self, vocab):
+        doc = {"atributos": {}}
+        ov.aplicar(doc, {}, {"atributos.bico": entrada({"espessura": "fino"})}, vocab)
+        assert doc["atributos"]["bico"] == {"espessura": "fino"}
 
     def test_correcao_invalida_e_ignorada_e_relatada(self, vocab):
         doc = {"atributos": {"cores": ["preto"]}}
