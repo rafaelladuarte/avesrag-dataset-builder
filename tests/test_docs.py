@@ -68,6 +68,27 @@ class TestMontar:
         assert esperados(FICHA, b03(ok=False)) == []
         assert esperados(FICHA, None) == []
 
+    def test_descricao_da_imagem_entra_inativa(self):
+        imagem = {"descricao": " Barriga amarela e dorso marrom. ", "status": "ok"}
+        docs = esperados(FICHA, b03(), imagem)
+        assert [(d.dominio, d.ativo) for d in docs] == [
+            ("aparencia", True),
+            ("comportamento_ambiente", True),
+            ("descricao_imagem", False),
+        ]
+        assert docs[-1].id == "sp_pitangus_sulphuratus:descricao_imagem"
+        assert docs[-1].texto == "Barriga amarela e dorso marrom."
+        assert docs[-1].filtros == docs[0].filtros
+
+    def test_descricao_da_imagem_sem_b03_ou_com_erro(self):
+        imagem = {"descricao": "Barriga amarela.", "status": "ok"}
+        assert [d.dominio for d in esperados(FICHA, None, imagem)] == ["descricao_imagem"]
+        erro = {"descricao": None, "status": "erro"}
+        assert [d.dominio for d in esperados(FICHA, b03(), erro)] == [
+            "aparencia",
+            "comportamento_ambiente",
+        ]
+
 
 class TestPlanejar:
     def _existente(self, doc, **mudar):
@@ -109,6 +130,16 @@ class TestPlanejar:
         plano = planejar([doc], {doc.id: self._existente(doc, filtros={})}, MODELO)
         assert plano.status[doc.id] == "so_filtros"
         assert plano.gerar == [] and plano.reaproveitar == [doc]
+
+    def test_ativo_mudou_reaproveita_o_embedding(self):
+        doc = esperados(FICHA, None, {"descricao": "Barriga amarela.", "status": "ok"})[0]
+        plano = planejar([doc], {doc.id: self._existente(doc, ativo=True)}, MODELO)
+        assert plano.status[doc.id] == "so_filtros" and plano.reaproveitar == [doc]
+
+    def test_documento_antigo_sem_ativo_conta_como_ativo(self):
+        doc = esperados(FICHA, b03())[0]
+        plano = planejar([doc], {doc.id: self._existente(doc)}, MODELO)
+        assert plano.status[doc.id] == "inalterado"
 
     def test_documento_que_nao_e_mais_esperado_sai(self):
         docs = esperados(FICHA, b03())

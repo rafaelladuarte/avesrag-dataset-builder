@@ -70,7 +70,8 @@ class TestIndices:
             "similarity": "cosine",
         }
         filtros = {c["path"] for c in campos if c["type"] == "filter"}
-        assert filtros == {"dominio", "species_id", *(f"filtros.{k}" for k in CHAVES_FILTRO)}
+        esperado = {"dominio", "species_id", "ativo", *(f"filtros.{k}" for k in CHAVES_FILTRO)}
+        assert filtros == esperado
 
     def test_texto_em_portugues(self):
         campos = definicao_texto()["mappings"]["fields"]

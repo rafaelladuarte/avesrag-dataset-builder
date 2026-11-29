@@ -33,7 +33,8 @@ FonteChave = Literal["cbro", "avonet", "birdbase", "ebird"]
 # genero: mesmo epíteto e família equivalente, com outro gênero (eBird).
 MatchTipo = Literal["exato", "ponte", "genero", "sem_match"]
 DqStatus = Literal["apta", "incompleta", "bloqueada"]
-Dominio = Literal["aparencia", "comportamento_ambiente", "voz_habitos"]
+# Os três do b03 e a descrição da ilustração (b04, B22), que entra inativa até ser medida.
+Dominio = Literal["aparencia", "comportamento_ambiente", "voz_habitos", "descricao_imagem"]
 
 SpeciesId = Annotated[str, StringConstraints(pattern=r"^sp_[a-z0-9]+(_[a-z0-9]+)*$")]
 TextoNaoVazio = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -450,11 +451,14 @@ class RetrievalDoc(MongoModel):
     id: TextoNaoVazio = Field(alias="_id")
     species_id: SpeciesId
     dominio: Dominio
-    texto: TextoNaoVazio  # o texto do b03 do domínio; é o que vira embedding
+    texto: TextoNaoVazio  # o texto do b03 (ou do b04) do domínio; é o que vira embedding
     nomes: list[TextoNaoVazio] = Field(default_factory=list)  # só para o $search
     embedding: list[float]
     modelo: TextoNaoVazio  # modelo do embedding; trocar o modelo refaz o vetor
     filtros: dict[str, Any] = Field(default_factory=dict)
+    # false: o documento existe e tem embedding, mas a busca o deixa de fora por padrão
+    # (filtro `ativo != false`), até ser medido e adotado (o b04, B22).
+    ativo: bool = True
     built_at: datetime
 
     @field_validator("embedding")

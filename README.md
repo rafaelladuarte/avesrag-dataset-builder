@@ -268,7 +268,7 @@ poetry run avesrag-builder descrever-imagem --piloto                         # p
 poetry run avesrag-builder descrever-imagem --piloto --sem-esperar           # só envia ou coleta o lote e sai
 ```
 
-Depois do `fuse`. O prompt `b04_descricao_imagem` manda a ilustração do Bird Album (`midia.ilustracao`) ao `gpt-4o-mini` e pede uma frase livre no padrão em que uma pessoa descreve a ave (barriga e peito, dorso e asas, garganta, cabeça, bico e as marcas que se destacam; sem o porte, porque a imagem não tem escala, e sem o nome da espécie). O prompt não leva o vocabulário nem uma lista de marcas, para não sugerir o que procurar: a frase guarda só o que o modelo vê. Ela vai para `species_image_descriptions`, com a imagem, a referência da ilustração (foto, quadro ou descrição) e o crédito; nada entra na ficha, na busca nem no embedding. O cache é o mesmo do `extract` (`input_hash` com a URL da imagem, mais a `versao`), o lote fica em `llm_batches` com `etapa: descrever-imagem` (o `extract` não o coleta) e o relatório vai para `reports/descricao_imagem.tsv`. `--especie <species_id>` (repetível) limita a algumas espécies. A ilustração é gerada por IA: um erro dela vira um erro da descrição.
+Depois do `fuse`. O prompt `b04_descricao_imagem` manda a ilustração do Bird Album (`midia.ilustracao`) ao `gpt-4o-mini` e pede uma frase livre no padrão em que uma pessoa descreve a ave (barriga e peito, dorso e asas, garganta, cabeça, bico e as marcas que se destacam; sem o porte, porque a imagem não tem escala, e sem o nome da espécie). O prompt não leva o vocabulário nem uma lista de marcas, para não sugerir o que procurar: a frase guarda só o que o modelo vê. Ela vai para `species_image_descriptions`, com a imagem, a referência da ilustração (foto, quadro ou descrição) e o crédito; nada entra na ficha, na busca nem no embedding. O cache é o mesmo do `extract` (`input_hash` com a URL da imagem, mais a `versao`), o lote fica em `llm_batches` com `etapa: descrever-imagem` (o `extract` não o coleta) e o relatório vai para `reports/descricao_imagem.tsv`. O `docs` seguinte transforma cada frase num documento de busca inativo (`descricao_imagem`, `ativo: false`). `--especie <species_id>` (repetível) limita a algumas espécies. A ilustração é gerada por IA: um erro dela vira um erro da descrição.
 
 ### 4. Fusão e validação
 
@@ -303,7 +303,7 @@ poetry run avesrag-builder index            # cria os índices e espera ficarem 
 poetry run avesrag-builder index --fumaca   # 5 consultas de teste (centésimos de centavo)
 ```
 
-Cada espécie apta ganha até três documentos (`aparencia`, `comportamento_ambiente`, `voz_habitos`) com o texto do `b03`, os filtros da ficha (cores, tamanho, bico, ambiente…) e o embedding. O `index` cria um índice vetorial (`vetor_especies`) e um de palavras-chave em português (`texto_especies`).
+Cada espécie apta ganha até três documentos (`aparencia`, `comportamento_ambiente`, `voz_habitos`) com o texto do `b03`, os filtros da ficha (cores, tamanho, bico, ambiente…) e o embedding. Se o `descrever-imagem` já rodou, ganha também um quarto, `descricao_imagem`, com a frase do b04 e `ativo: false`: a busca do assistant e a fumaça o ignoram até ele ser medido (B22). O `index` cria um índice vetorial (`vetor_especies`) e um de palavras-chave em português (`texto_especies`).
 
 <details>
 <summary>Mais detalhes</summary>

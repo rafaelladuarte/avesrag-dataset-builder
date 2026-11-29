@@ -57,6 +57,7 @@ class Estado:
     dq: dict[str, int] = field(default_factory=dict)
     sem_dq: int = 0
     documentos: int = 0
+    documentos_inativos: int = 0  # `ativo: false` (o b04, B22): a busca os ignora
     especies_com_documento: int = 0
     indices: dict[str, str] = field(default_factory=dict)  # nome -> status
 
@@ -139,7 +140,9 @@ def linhas(e: Estado) -> list[str]:
         f"incompleta {e.dq.get('incompleta', 0)}, bloqueada {e.dq.get('bloqueada', 0)}"
         + (f", sem classificação {e.sem_dq}" if e.sem_dq else "")
         + f"; {e.com_foto} com foto, {e.com_ilustracao} com ilustração",
-        f"species_retrieval_docs: {e.documentos} documentos de {e.especies_com_documento} espécies; "
+        f"species_retrieval_docs: {e.documentos} documentos de {e.especies_com_documento} espécies"
+        + (f" ({e.documentos_inativos} inativos)" if e.documentos_inativos else "")
+        + "; "
         + ", ".join(f"{n} {e.indices.get(n, 'ausente')}" for n in (INDICE_VETOR, INDICE_TEXTO)),
     ]
     passo = proximo_passo(e)
@@ -215,6 +218,7 @@ def coletar(db: Database, piloto: bool, geocodigo: str) -> Estado:
 
     docs = db[SPECIES_RETRIEVAL_DOCS]
     e.documentos = docs.count_documents(no_escopo)
+    e.documentos_inativos = docs.count_documents({**no_escopo, "ativo": False})
     e.especies_com_documento = len(docs.distinct("species_id", no_escopo))
     if SPECIES_RETRIEVAL_DOCS in db.list_collection_names():
         e.indices = {i["name"]: i.get("status", "?") for i in docs.list_search_indexes()}

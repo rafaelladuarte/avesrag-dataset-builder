@@ -71,8 +71,9 @@ def buscar_especies(
         "numCandidates": num_candidatos,
         "limit": limite,
     }
-    if filtro:
-        etapa["filter"] = filtro
+    # Os documentos inativos (o b04, B22) ficam fora da fumaça, como da busca do chat.
+    ativos = {"ativo": {"$ne": False}}
+    etapa["filter"] = {"$and": [ativos, filtro]} if filtro else ativos
     docs = db[SPECIES_RETRIEVAL_DOCS].aggregate(
         [
             {"$vectorSearch": etapa},

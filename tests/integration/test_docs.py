@@ -181,3 +181,63 @@ def test_indices_criados_consultaveis_e_nao_recriados(db, settings):
 
     r2 = indices.garantir(db, timeout_s=180)  # A4
     assert set(r2.acoes.values()) == {"inalterado"}
+
+
+def test_descricao_da_imagem_entra_inativa_e_fica_fora_da_fumaca(db, settings):
+    from avesrag_builder.db.collections import SPECIES_IMAGE_DESCRIPTIONS
+
+    frase = "Bico enorme e laranja, corpo preto e garganta branca."
+    db[SPECIES_IMAGE_DESCRIPTIONS].insert_one(
+        {
+            "_id": "sp_ramphastos_toco:b04_descricao_imagem:birdalbum",
+            "species_id": "sp_ramphastos_toco",
+            "descricao": frase,
+            "status": "ok",
+        }
+    )
+    r = executar(db, Falso, piloto=True, settings=settings)
+    assert r.por_dominio["descricao_imagem"] == 1
+    doc = db[SPECIES_RETRIEVAL_DOCS].find_one({"_id": "sp_ramphastos_toco:descricao_imagem"})
+    assert doc["texto"] == frase and doc["ativo"] is False
+    ativo = db[SPECIES_RETRIEVAL_DOCS].find_one({"_id": "sp_ramphastos_toco:aparencia"})
+    assert ativo["ativo"] is True
+
+    indices.garantir(db, timeout_s=180)
+    # Com vetores one-hot, só o próprio documento (inativo) daria nota 1; a fumaça não o vê.
+    assert all(c.maior < 0.9 for c in buscar_especies(db, vetor(frase), k=10))
+    brutos = list(
+        db[SPECIES_RETRIEVAL_DOCS].aggregate(
+            [
+                {
+                    "$vectorSearch": {
+                        "index": indices.INDICE_VETOR,
+                        "path": "embedding",
+                        "queryVector": vetor(frase),
+                        "numCandidates": 50,
+                        "limit": 10,
+                        "filter": {"ativo": False},
+                    }
+                },
+                {"$project": {"_id": 1}},
+            ]
+        )
+    )
+    assert [d["_id"] for d in brutos] == ["sp_ramphastos_toco:descricao_imagem"]
+
+
+def test_indice_vetorial_com_definicao_antiga_e_recriado(db, settings):
+    from pymongo.operations import SearchIndexModel
+
+    executar(db, Falso, piloto=True, settings=settings)
+    antiga = indices.definicao_vetor()
+    antiga["fields"] = [c for c in antiga["fields"] if c.get("path") != "ativo"]
+    db[SPECIES_RETRIEVAL_DOCS].create_search_index(
+        SearchIndexModel(antiga, name=indices.INDICE_VETOR, type="vectorSearch")
+    )
+    r = indices.garantir(db, timeout_s=180)
+    assert r.acoes[indices.INDICE_VETOR] == "atualizado"
+    # O filtro por `ativo` só funciona com a definição nova.
+    assert buscar_especies(db, vetor("Bico enorme e laranja."), k=10)[0].species_id == (
+        "sp_ramphastos_toco"
+    )
+    assert set(indices.garantir(db, timeout_s=180).acoes.values()) == {"inalterado"}

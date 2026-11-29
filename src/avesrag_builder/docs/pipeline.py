@@ -1,7 +1,8 @@
-"""Etapa 6 (`docs`): species (só aptas) + b03 -> species_retrieval_docs.
+"""Etapa 6 (`docs`): species (só aptas) + b03 (+ b04) -> species_retrieval_docs.
 
 1. Escopo: espécies do piloto ou do registry; delas, só as fichas `apta` geram
-   documentos (um por domínio do `b03` com texto).
+   documentos (um por domínio do `b03` com texto, mais a frase do b04 da
+   `species_image_descriptions`, gravada com `ativo: false`).
 2. Compara com os documentos gravados dessas espécies (`docs/montar.py`):
    texto e modelo iguais reaproveitam o embedding.
 3. Gera os embeddings que faltam, em lotes, por chamada síncrona.
@@ -28,7 +29,12 @@ from pymongo.database import Database
 from avesrag_builder.core.logging import get_logger
 from avesrag_builder.core.models import EMBEDDING_DIM, RetrievalDoc
 from avesrag_builder.core.settings import Settings, get_settings
-from avesrag_builder.db.collections import SPECIES, SPECIES_EXTRACTIONS, SPECIES_RETRIEVAL_DOCS
+from avesrag_builder.db.collections import (
+    SPECIES,
+    SPECIES_EXTRACTIONS,
+    SPECIES_IMAGE_DESCRIPTIONS,
+    SPECIES_RETRIEVAL_DOCS,
+)
 from avesrag_builder.docs.montar import DocEsperado, Plano, esperados, planejar
 from avesrag_builder.fuse.regras import B03
 from avesrag_builder.fuse.species import escopo
@@ -98,6 +104,7 @@ def _documento(doc: DocEsperado, vetor: list[float], modelo: str, agora: datetim
         embedding=vetor,
         modelo=modelo,
         filtros=doc.filtros,
+        ativo=doc.ativo,
         built_at=agora,
     )
 
@@ -134,14 +141,26 @@ def executar(
             {"species_id": {"$in": [f["species_id"] for f in fichas]}, "prompt": B03}
         )
     }
-    docs = [doc for f in fichas for doc in esperados(f, b03.get(f["species_id"]))]
+    imagens = {
+        d["species_id"]: d
+        for d in db[SPECIES_IMAGE_DESCRIPTIONS].find(
+            {"species_id": {"$in": [f["species_id"] for f in fichas]}},
+            {"species_id": 1, "descricao": 1, "status": 1},
+        )
+    }
+    docs = [
+        doc
+        for f in fichas
+        for doc in esperados(f, b03.get(f["species_id"]), imagens.get(f["species_id"]))
+    ]
     res.por_dominio.update(d.dominio for d in docs)
 
     col = db[SPECIES_RETRIEVAL_DOCS]
     existentes = {
         d["_id"]: d
         for d in col.find(
-            {"species_id": {"$in": ids}}, {"texto": 1, "modelo": 1, "nomes": 1, "filtros": 1}
+            {"species_id": {"$in": ids}},
+            {"texto": 1, "modelo": 1, "nomes": 1, "filtros": 1, "ativo": 1},
         )
     }
     plano = planejar(docs, existentes, modelo)

@@ -2,8 +2,12 @@
 
 Cada espécie `apta` tem até três documentos, um por domínio do `b03` com texto.
 O texto é o do `b03`, sem o nome da espécie (os nomes vão num campo à parte, só
-para o `$search`). Os filtros são copiados da ficha e são iguais nos três
+para o `$search`). Os filtros são copiados da ficha e são iguais em todos os
 documentos, porque o `$vectorSearch` só pré-filtra pelo próprio documento.
+
+Um quarto documento, `descricao_imagem`, vem da frase do b04 (a ilustração vista
+pelo LLM, `species_image_descriptions`). Ele entra com `ativo: false`: tem embedding,
+mas a busca o deixa de fora até a medição decidir (B22).
 """
 
 from __future__ import annotations
@@ -15,6 +19,9 @@ from typing import Any, Literal
 from avesrag_builder.core.models import Atributos
 
 DOMINIOS = ("aparencia", "comportamento_ambiente", "voz_habitos")
+DOMINIO_IMAGEM = "descricao_imagem"
+# Domínios gravados com `ativo: false` (a busca os ignora por padrão).
+DOMINIOS_INATIVOS = frozenset({DOMINIO_IMAGEM})
 
 # Atributos da ficha que não viram filtro: o número e a lista de pares (parte, cor),
 # que o índice não consegue filtrar como valor simples.
@@ -35,6 +42,7 @@ class DocEsperado:
     texto: str
     nomes: list[str]
     filtros: dict[str, Any]
+    ativo: bool = True
 
     @property
     def id(self) -> str:
@@ -60,17 +68,29 @@ def nomes(ficha: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(t.strip() for t in todos if t and t.strip()))
 
 
-def esperados(ficha: dict[str, Any], b03: dict[str, Any] | None) -> list[DocEsperado]:
-    """Documentos de uma ficha apta; domínio sem texto no b03 não gera documento."""
-    if not b03 or not (b03.get("validacao") or {}).get("ok"):
-        return []
-    saida = b03.get("saida") or {}
+def esperados(
+    ficha: dict[str, Any],
+    b03: dict[str, Any] | None,
+    imagem: dict[str, Any] | None = None,
+) -> list[DocEsperado]:
+    """Documentos de uma ficha apta; domínio sem texto não gera documento.
+
+    `imagem` é o documento da `species_image_descriptions` da espécie (b04): com
+    `status: ok`, vira o documento `descricao_imagem`, inativo.
+    """
     base = {"species_id": ficha["species_id"], "nomes": nomes(ficha), "filtros": filtros(ficha)}
-    return [
-        DocEsperado(dominio=dominio, texto=saida[dominio].strip(), **base)
-        for dominio in DOMINIOS
-        if (saida.get(dominio) or "").strip()
-    ]
+    docs = []
+    if b03 and (b03.get("validacao") or {}).get("ok"):
+        saida = b03.get("saida") or {}
+        docs = [
+            DocEsperado(dominio=dominio, texto=saida[dominio].strip(), **base)
+            for dominio in DOMINIOS
+            if (saida.get(dominio) or "").strip()
+        ]
+    frase = (imagem or {}).get("descricao") or ""
+    if imagem and imagem.get("status") == "ok" and frase.strip():
+        docs.append(DocEsperado(dominio=DOMINIO_IMAGEM, texto=frase.strip(), ativo=False, **base))
+    return docs
 
 
 @dataclass
@@ -102,7 +122,11 @@ def planejar(
         elif atual.get("texto") != doc.texto or atual.get("modelo") != modelo:
             plano.status[doc.id] = "alterado"
             plano.gerar.append(doc)
-        elif atual.get("nomes") != doc.nomes or atual.get("filtros") != doc.filtros:
+        elif (
+            atual.get("nomes") != doc.nomes
+            or atual.get("filtros") != doc.filtros
+            or atual.get("ativo", True) != doc.ativo
+        ):
             plano.status[doc.id] = "so_filtros"
             plano.reaproveitar.append(doc)
         else:

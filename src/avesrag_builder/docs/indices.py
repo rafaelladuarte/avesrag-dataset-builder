@@ -1,7 +1,7 @@
 """Índices `$vectorSearch` e `$search` em `species_retrieval_docs` (etapa 7, `index`).
 
 - `vetor_especies`: o embedding (3.072 posições, cosseno), com `dominio`,
-  `species_id` e cada chave de `filtros` declarados como filtro.
+  `species_id`, `ativo` e cada chave de `filtros` declarados como filtro.
 - `texto_especies`: `texto` e `nomes` com o analisador `lucene.portuguese`.
 
 Idempotente: cria o que não existe, atualiza o que tem outra definição e não
@@ -44,6 +44,7 @@ def definicao_vetor(dimensoes: int = EMBEDDING_DIM) -> dict[str, Any]:
             },
             {"type": "filter", "path": "dominio"},
             {"type": "filter", "path": "species_id"},
+            {"type": "filter", "path": "ativo"},
             *({"type": "filter", "path": f"filtros.{chave}"} for chave in CHAVES_FILTRO),
         ]
     }
@@ -92,6 +93,25 @@ class ResultadoIndices:
         return [f"index: {acoes}; {self.documentos} documentos indexados"]
 
 
+def _atualizar(col: Any, nome: str, tipo: str, definicao: dict[str, Any], timeout_s: float) -> None:
+    """`updateSearchIndex`; se o servidor o recusar para um índice vetorial (o atlas-local
+    8.x pede `mappings` mesmo no `vectorSearch`, visto em 29/11), apaga e recria o índice."""
+    try:
+        col.update_search_index(nome, definicao)
+        return
+    except OperationFailure:
+        if tipo != "vectorSearch":
+            raise
+    log.info(f"índice {nome}: o servidor recusou a atualização; recriando")
+    col.drop_search_index(nome)
+    _esperar(
+        lambda: all(i["name"] != nome for i in col.list_search_indexes()),
+        timeout_s,
+        f"o índice {nome} sair",
+    )
+    col.create_search_index(SearchIndexModel(definicao, name=nome, type=tipo))
+
+
 def garantir(
     db: Database, dimensoes: int = EMBEDDING_DIM, timeout_s: float = 300
 ) -> ResultadoIndices:
@@ -109,7 +129,7 @@ def garantir(
             elif contem(atual.get("latestDefinition") or {}, definicao):
                 res.acoes[nome] = "inalterado"
             else:
-                col.update_search_index(nome, definicao)
+                _atualizar(col, nome, tipo, definicao, timeout_s)
                 res.acoes[nome] = "atualizado"
     except OperationFailure as e:
         raise BuscaIndisponivel(f"o servidor recusou o índice de busca: {e}") from e
