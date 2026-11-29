@@ -57,6 +57,31 @@ def item(valor, evidencia=None):
     return {"valor": valor, "evidencia": evidencia or f"texto com {valor}"}
 
 
+_CONTAGEM = {"listas": 1, "total": 2}
+# Um doc da species_occurrence (etapa `ocorrencia`), como o `fuse` o lê.
+OCORRENCIA = {
+    "species_id": "sp_pitangus_sulphuratus",
+    "nome_gbif": "Pitangus sulphuratus",
+    "ponte": "nome",
+    "municipios": [
+        {"geocodigo": "3170206", "listas": 80, "total": 100, "frequencia": 0.8, "faixa": "comum"}
+    ],
+    "biomas": ["Cerrado"],
+    "brasil": {"listas": 80, "total": 100},
+    "regioes": {"310053": {"listas": 80, "total": 100, "frequencia": 0.8, "faixa": "comum"}},
+    "mais_frequente": [],
+    "meses": {"brasil": [_CONTAGEM] * 12, "piloto": [_CONTAGEM] * 12},
+    "fonte": {
+        "conjunto": "EOD – eBird Observation Dataset",
+        "doi": "10.15468/aomfnb",
+        "downloads": ["10.15468/dl.bxrta4"],
+        "licenca": "CC BY 4.0",
+        "periodo": "2016-2025",
+        "versao_regras": "1.0",
+    },
+}
+
+
 def bem_te_vi(**sobrescrever):
     dados = r.DadosEspecie(
         species_id="sp_pitangus_sulphuratus",
@@ -115,7 +140,7 @@ def bem_te_vi(**sobrescrever):
                 ),
             ),
         },
-        ocorrencia={"biomas": ["Cerrado"], "n_municipios": 1},
+        ocorrencia=OCORRENCIA,
     )
     for campo, valor in sobrescrever.items():
         setattr(dados, campo, valor)
@@ -354,7 +379,16 @@ class TestMontar:
         assert doc["taxonomia"]["familia"] == "Tyrannidae"
         assert doc["atributos"]["bico_tipo"] == "generalista"
         assert doc["atributos"]["tamanho"] == ["medio"]
-        assert doc["ocorrencia"] == {"biomas": ["Cerrado"], "n_municipios": 1}
+        occ = doc["ocorrencia"]
+        assert occ["n_municipios"] == 1
+        assert occ["biomas"] == ["Cerrado"]
+        assert occ["regioes"]["310053"]["faixa"] == "comum"
+        # Os municípios, o nome no GBIF e a ponte ficam na species_occurrence; lista vazia sai.
+        assert not {"municipios", "nome_gbif", "ponte", "species_id", "mais_frequente"} & set(occ)
+        assert doc["_prov"]["ocorrencia"] == {
+            "fonte": "gbif_ebird+ibge",
+            "ref": "10.15468/aomfnb",
+        }
         assert set(doc["_prov"]) == campos_preenchidos(doc)
         assert "dq_status" not in doc["_meta"]
 

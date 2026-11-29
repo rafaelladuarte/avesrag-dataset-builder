@@ -19,7 +19,8 @@ def test_banco_vazio_comeca_pela_ingestao(db_temporario):
 
 def test_registry_sem_o_municipio_do_piloto(db_temporario):
     db = db_temporario
-    for col in (RAW_CBRO, "raw_ibge", "raw_birdbase", "raw_avonet", "raw_birdalbum"):
+    planilhas = (RAW_CBRO, "raw_ibge", "raw_birdbase", "raw_avonet", "raw_birdalbum")
+    for col in (*planilhas, "raw_ibge_regioes", "raw_gbif_ebird"):
         db[col].insert_one({"_id": "x", "dados": {}})
     db["raw_wikiaves"].insert_one({"_id": "1", "dados": {"lista": {}, "pagina": {}}})
     db[SPECIES_REGISTRY].insert_one({"species_id": "sp_a_b", "chaves": {"wikiaves": "1"}})

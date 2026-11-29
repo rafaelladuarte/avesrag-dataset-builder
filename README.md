@@ -39,6 +39,8 @@ poetry run avesrag-builder ingest cbro
 poetry run avesrag-builder ingest ibge
 poetry run avesrag-builder ingest birdbase
 poetry run avesrag-builder ingest avonet
+poetry run avesrag-builder ingest ibge_regioes    # região imediata de cada município (JSON do IBGE)
+poetry run avesrag-builder ingest gbif_ebird      # frequência do eBird: os downloads do GBIF em data/raw/gbif/
 
 # 2. APIs e sites (o wikiaves por último: ele usa as três fontes anteriores)
 poetry run avesrag-builder ingest birdalbum
@@ -53,7 +55,8 @@ poetry run avesrag-builder ingest inaturalist --piloto
 # 4. Extração por LLM: envia um lote à OpenAI e espera o resultado
 poetry run avesrag-builder extract --piloto
 
-# 5. Ficha de cada espécie, data quality, documentos de busca e índices
+# 5. Ocorrência, ficha de cada espécie, data quality, documentos de busca e índices
+poetry run avesrag-builder ocorrencia --piloto
 poetry run avesrag-builder fuse --piloto
 poetry run avesrag-builder validate --piloto
 poetry run avesrag-builder docs --piloto
@@ -78,6 +81,8 @@ Os passos 3 a 5 também rodam juntos com `poetry run avesrag-builder run --pilot
 | `ingest commons --piloto` | ~1 min | — |
 | `ingest inaturalist --piloto` | ~36 min (3 chamadas por espécie, 1 por segundo) | — |
 | `extract --piloto` | **até 24 h** de espera do lote (9 h 40 min no desenvolvimento) | ~US$ 0,30 |
+| `ingest gbif_ebird` | ~20 s (2,5 milhões de linhas) | — |
+| `ocorrencia --piloto` | ~20 s | — |
 | `fuse`, `validate` | segundos | — |
 | `docs --piloto` | ~1 min | ~US$ 0,01 |
 | `index`, `index --fumaca` | ~1 min | < US$ 0,001 |
@@ -147,13 +152,14 @@ O pipeline é uma sequência de comandos. Três regras valem para todos:
 | `ingest <fonte>` | baixa ou lê cada fonte | `raw_<fonte>` |
 | `resolve` | casa as espécies entre as fontes | `species_registry` |
 | `extract` | extrai atributos dos textos com LLM | `species_extractions` |
-| `fuse` | junta tudo numa ficha por espécie | `species`, `species_occurrence` |
+| `ocorrencia` | frequência de cada espécie no eBird por município, região imediata, bioma e mês | `species_occurrence` |
+| `fuse` | junta tudo numa ficha por espécie | `species` |
 | `validate` | classifica as fichas em apta, incompleta ou bloqueada | `_meta.dq_status` |
 | `docs` | gera os documentos de busca das espécies aptas | `species_retrieval_docs` |
 | `index` | cria os índices de busca (`--fumaca` roda as consultas de teste) | índices do MongoDB |
 | `publicar --uri` | copia `species` e `species_retrieval_docs` para outro MongoDB (o do beta) e prepara a busca lá | o banco de destino |
 | `status` | mostra o estado de cada etapa e o próximo passo | — |
-| `run [--piloto]` | roda do `resolve` ao `index` | — |
+| `run [--piloto]` | roda do `resolve` ao `index` (com a `ocorrencia` antes do `fuse`) | — |
 
 Sem `--piloto`, as etapas cobrem as 1.975 espécies do WikiAves; o scraping completo leva ~4 h, e o `ebird` sem `--piloto` percorre todos os municípios (~1 a 2 h).
 
@@ -271,7 +277,7 @@ O `fuse` monta uma ficha por espécie em `species`: cada campo vem de uma fonte 
 
 - Valores do `b01`/`b02` cuja evidência não foi encontrada no texto são descartados aqui.
 - Reservas: sem comprimento, o tamanho sai da massa (BIRDBASE, depois AVONET); sem família na regra de bico, a dieta do AVONET e depois a do BIRDBASE; `onde_estava` e `grupo` sem valor no `b02` usam o AVONET e o BIRDBASE.
-- `species_occurrence` guarda os municípios e biomas com registro de cada espécie no eBird.
+- **Ocorrência** (etapa `ocorrencia`, antes do `fuse`; `planos/plano_mapa.md`): a frequência de cada espécie no eBird de 2016 a 2025, isto é, a proporção das listas de cada lugar em que ela foi registrada. As contagens vêm de duas consultas SQL ao conjunto do eBird no GBIF (`config/gbif_sql/`), baixadas para `data/raw/gbif/` (fora do git, ~90 MB) e ingeridas pelo `ingest gbif_ebird`; o município do eBird casa com o geocódigo do IBGE pelo nome, na UF. A `species_occurrence` guarda a frequência por município, por região imediata do IBGE (a unidade do mapa da ficha), por mês (no Brasil e na região do piloto) e os biomas; a ficha recebe tudo isso menos os municípios, em `ocorrencia`. Uma região com poucas listas fica como `sem_dados`, e não como zero. Os mínimos, as faixas da legenda, a regra dos biomas e as pontes de nomes para o GBIF ficam em `config/ocorrencia.yaml`. Relatórios em `reports/ocorrencia/`: `lugares_sem_casamento.tsv`, `especies_sem_gbif.tsv` e `especies.tsv` (um resumo por espécie, para a conferência de bom senso).
 - **Mídia:** `midia.foto` é a foto principal, real e com licença aberta, escolhida pela ordem do `config/regras_midia.yaml`: iNaturalist do Brasil (a primeira foto válida das observações "research grade"), depois a imagem P18 do Commons (se for foto, e não ilustração ou exemplar de museu), depois iNaturalist de fora do Brasil. Cada foto traz `autor`, `licenca`, `licenca_url`, `link` (a página da foto na origem) e `credito`, pronto para exibir ("Foto: Fulano · CC BY 4.0 · iNaturalist"); a origem fica em `_prov["midia.foto"]`. A foto é opcional para `apta`. A foto do WikiAves nunca entra: `midia.url_wikiaves` é só o link para a página da espécie. `midia.ilustracao` é uma ilustração do Bird Album, **gerada por IA**, com crédito e licença (CC BY 4.0). Ela é mídia secundária: serve de ilustração, nunca de confirmação da espécie, e o app deve exibi-la sempre com o rótulo de IA. O casamento é pelo código do eBird e, na falta dele, pelo nome científico.
 - Rodar de novo não grava nada. Uma ficha que muda perde o `dq_status` até o próximo `validate`.
 - Relatórios: `reports/fuse.tsv` (de onde veio cada campo, inclusive a foto, e a coluna `foto_licenca`) e `reports/validate.tsv` (o que falta em cada incompleta).
@@ -349,6 +355,8 @@ Só as chaves de API são obrigatórias, e cada uma só é cobrada pelo comando 
 | `LLM_PRECO_ENTRADA`, `LLM_PRECO_SAIDA` | `0.05`, `0.25` | US$ por milhão de tokens em batch, para a estimativa de custo |
 | `EMBEDDING_MODEL` | `text-embedding-3-large` | modelo dos embeddings |
 | `EMBEDDING_PRECO` | `0.13` | US$ por milhão de tokens de embedding, para a estimativa de custo |
+| `IBGE_REGIOES_JSON` | `data/raw/ibge_regioes_imediatas.json` | municípios com a região imediata (`ingest ibge_regioes`) |
+| `GBIF_DIR` | `data/raw/gbif` | os zips dos downloads do GBIF (`ingest gbif_ebird`) |
 | `PILOTO_MUNICIPIO_IBGE` | `3170206` (Uberlândia, MG) | município do `--piloto` |
 | `WIKIAVES_MAX_ESPECIES` | `0` (sem limite) | limite do scraping |
 | `BIRDALBUM_REPO`, `BIRDALBUM_REF` | `alchaincyf/huashu-bird-sticker`, commit `fb4463b…` | repositório e commit fixo das ilustrações |
@@ -368,7 +376,9 @@ A imagem `mongodb/mongodb-atlas-local:8.3.17` traz o `mongod` e o `mongot` (o pr
 - `config/regras_fusao.yaml` define os cortes de tamanho (por comprimento e, na falta dele, por massa) e o que uma ficha precisa ter para ser `apta`.
 - `config/regras_midia.yaml` define a foto de cada espécie: a ordem das fontes (iNaturalist do Brasil, Commons, iNaturalist de fora), as licenças aceitas (CC0, domínio público, CC BY e CC BY-SA; nada NC, ND ou GFDL), o modelo do crédito, o tamanho da foto do iNaturalist (`medium`) e como reconhecer, no Commons, uma ilustração ou um autor sem nome.
 
-Os quatro se validam ao carregar. Um valor inexistente, um sinônimo ambíguo ou um tipo de bico sem perfil faz o carregamento falhar, indicando onde está o erro.
+- `config/ocorrencia.yaml` define a fonte da frequência (os downloads do GBIF e os DOIs), os mínimos de listas, as faixas da legenda do mapa (comum, frequente, ocasional, rara), a regra dos biomas e as pontes de nomes para o GBIF.
+
+Os cinco se validam ao carregar. Um valor inexistente, um sinônimo ambíguo ou um tipo de bico sem perfil faz o carregamento falhar, indicando onde está o erro.
 
 ---
 
@@ -396,6 +406,8 @@ config/
 ├── regras_bico.yaml      # tipo de bico e perfil visual
 ├── regras_fusao.yaml     # cortes de tamanho e critérios de apta
 ├── regras_midia.yaml     # fontes, licenças e crédito da foto
+├── ocorrencia.yaml       # frequência do eBird: fonte, mínimos, faixas, biomas e pontes
+├── gbif_sql/             # as consultas SQL do GBIF (eBird) da etapa ocorrencia
 ├── consultas_fumaca.yaml # consultas de teste da busca (index --fumaca)
 └── prompts/              # b01_aparencia, b02_comportamento, b03_textos_busca
 src/avesrag_builder/
@@ -407,10 +419,12 @@ src/avesrag_builder/
 ├── resolve/              # species_registry
 ├── llm/                  # interface de fornecedor, adaptador OpenAI (chat, batch, embeddings) e prompts
 ├── extract/              # contratos, evidências e pipeline do extract
-├── fuse/                 # regras por campo, species e species_occurrence
+├── ocorrencia/           # frequência do eBird por município, região, bioma e mês
+├── fuse/                 # regras por campo e species
 ├── validate/             # validações, dq_status e relatório
 └── docs/                 # documentos de busca, índices e consultas de fumaça
-data/raw/                 # planilhas AVONET, BIRDBASE, CBRO, IBGE e lista do WikiAves
+data/raw/                 # planilhas AVONET, BIRDBASE, CBRO, IBGE, regiões do IBGE e lista do WikiAves
+data/raw/gbif/            # downloads do GBIF (fora do git)
 reports/                  # relatórios gerados (fora do git)
 tests/
 docs/legado/              # documentação e dados tratados da v1
@@ -429,7 +443,9 @@ docs/legado/              # documentação e dados tratados da v1
 | [AVONET](https://doi.org/10.6084/m9.figshare.16586228) | medidas morfológicas, habitat, dieta e locomoção | `AVONET Supplementary dataset 1.xlsx` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [BIRDBASE v2025.1](https://doi.org/10.6084/m9.figshare.27051040) | nomes em 4 taxonomias (ponte para o eBird), IUCN 2024 e ecologia | `BIRDBASEv2025.1.xlsx` (no Figshare: `BIRDBASE v2025.1 Sekercioglu et al. Final.xlsx`) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [IBGE](https://www.ibge.gov.br/geociencias/informacoes-ambientais/vegetacao/15842-biomas.html) | bioma predominante de cada município (2024) | `Bioma_Predominante_por_Municipio_2024.xlsx` | dados abertos ([Decreto nº 8.777/2016](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2016/decreto/d8777.htm)): uso livre, inclusive comercial, citando a fonte |
+| [IBGE, localidades](https://servicodados.ibge.gov.br/api/docs/localidades) | região imediata de cada município | `ibge_regioes_imediatas.json` | dados abertos, como acima |
 | [eBird](https://ebird.org/) | taxonomia (`speciesCode`) e espécies registradas por município | — (API, com a sua chave) | termos de uso da API do eBird |
+| [eBird via GBIF](https://doi.org/10.15468/aomfnb) ("EOD – eBird Observation Dataset") | frequência de cada espécie por município e mês (2016 a 2025) | `gbif/` (dois downloads de consultas SQL, fora do git) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Bird Album](https://birdalbum.com/) ([repositório](https://github.com/alchaincyf/huashu-bird-sticker)) | ilustração de cada espécie, **gerada por IA** (mídia secundária) | — (baixado do GitHub num commit fixo) | ilustrações [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); dados MIT |
 | [Wikimedia Commons](https://commons.wikimedia.org/) (via [Wikidata](https://www.wikidata.org/), imagem P18) | foto de cada espécie (mídia principal) | — (API) | uma licença por imagem; só entram CC0, domínio público, CC BY e CC BY-SA (`config/regras_midia.yaml`), com o autor e o link de cada foto. Dados do Wikidata: CC0 |
 | [iNaturalist](https://www.inaturalist.org/) | foto de cada espécie (mídia principal; a do Brasil tem preferência), de observações "research grade" | — (API, sem chave) | uma licença por foto; só entram CC0, CC BY e CC BY-SA (`config/regras_midia.yaml`), com o autor e o link de cada foto |
@@ -438,7 +454,8 @@ docs/legado/              # documentação e dados tratados da v1
 - Pacheco, J. F. et al. (2021). Annotated checklist of the birds of Brazil by the Brazilian Ornithological Records Committee — second edition. *Ornithology Research* 29. Dados: [10.5281/zenodo.5138368](https://doi.org/10.5281/zenodo.5138368).
 - Tobias, J. A. et al. (2022). AVONET: morphological, ecological and geographical data for all birds. *Ecology Letters* 25. Dados: [10.6084/m9.figshare.16586228](https://doi.org/10.6084/m9.figshare.16586228).
 - Şekercioğlu, Ç. H. et al. (2025). BIRDBASE: a global dataset of avian biogeography, conservation, ecology and life history traits. *Scientific Data*. Dados: [10.6084/m9.figshare.27051040](https://doi.org/10.6084/m9.figshare.27051040).
-- IBGE (2024). Bioma Predominante por Município para Fins Estatísticos. Os biomas de cada espécie em `species_occurrence` são elaboração própria a partir desses dados, cruzados com os registros do eBird.
+- IBGE (2024). Bioma Predominante por Município para Fins Estatísticos. Os biomas de cada espécie em `species_occurrence` são elaboração própria a partir desses dados, cruzados com a frequência do eBird.
+- eBird Observation Dataset (EOD), Cornell Lab of Ornithology, via GBIF: [10.15468/aomfnb](https://doi.org/10.15468/aomfnb). Downloads das consultas: GBIF.org (29/11/2026), [10.15468/dl.bxrta4](https://doi.org/10.15468/dl.bxrta4) e [10.15468/dl.6md9da](https://doi.org/10.15468/dl.6md9da). As frequências são elaboração própria a partir desses dados.
 - Ilustrações: "Bird stickers: huashu-bird-sticker by Huashu, CC BY 4.0", <https://github.com/alchaincyf/huashu-bird-sticker>. O crédito vai em cada ficha (`midia.ilustracao.credito` e `.link`).
 - Fotos (iNaturalist e Wikimedia Commons): cada uma com o seu autor e a sua licença, em `midia.foto.credito`, `.licenca_url` e `.link`. Quem exibe a foto exibe o crédito junto.
 

@@ -1,6 +1,6 @@
-"""Etapa 4 (`fuse`): registry + extractions + raw_* -> species_occurrence e species.
+"""Etapa 4 (`fuse`): registry + extractions + species_occurrence + raw_* -> species.
 
-1. Recalcula `species_occurrence` a partir de `raw_ebird` + `raw_ibge`.
+1. Lê a `species_occurrence` das espécies do escopo (escrita pela etapa `ocorrencia`).
 2. Carrega de uma vez, para as espécies do escopo, o registry, os `raw_*` pelas
    chaves do registry e as extrações.
 3. Monta a ficha de cada espécie com as regras de `fuse/regras.py`, cada campo
@@ -56,7 +56,6 @@ from avesrag_builder.db.collections import (
 )
 from avesrag_builder.fuse import overrides as ov
 from avesrag_builder.fuse import regras as r
-from avesrag_builder.fuse import species_occurrence
 from avesrag_builder.ingest.base import ResultadoIngestao
 from avesrag_builder.ingest.escopo import nomes_por_especie
 from avesrag_builder.resolve.registry import especies_do_piloto
@@ -321,8 +320,7 @@ def gravar(db: Database, fichas: list[Species]) -> ResultadoIngestao:
 class ResultadoFuse:
     escopo: int = 0
     species: ResultadoIngestao | None = None
-    ocorrencia: ResultadoIngestao | None = None
-    codigos_ebird_sem_especie: int = 0
+    com_ocorrencia: int = 0  # espécies do escopo com `species_occurrence`
     erros: list[tuple[str, str]] = field(default_factory=list)  # (species_id, erro)
     cobertura: Counter[str] = field(default_factory=Counter)
     origens: dict[str, Counter[str]] = field(default_factory=dict)  # campo -> fonte/metodo
@@ -333,11 +331,7 @@ class ResultadoFuse:
     def linhas(self) -> list[str]:
         n = self.escopo
         out = [f"fuse: {n} espécies no escopo"]
-        if self.ocorrencia:
-            out.append(
-                f"  {self.ocorrencia.resumo()}; {self.codigos_ebird_sem_especie} "
-                "speciesCode do eBird sem espécie no registry"
-            )
+        out.append(f"  {self.com_ocorrencia} com ocorrência (etapa `ocorrencia`)")
         if self.species:
             out.append(f"  {self.species.resumo()}")
         if self.erros:
@@ -448,9 +442,11 @@ def executar(
         raise ValueError("nenhuma espécie no escopo: rode `resolve` antes")
     res = ResultadoFuse(escopo=len(ids))
 
-    ocorrencias, res.ocorrencia = species_occurrence.executar(db)
-    res.codigos_ebird_sem_especie = len(ocorrencias.codigos_sem_especie)
-    por_especie = {sid: occ.to_mongo() for sid, occ in ocorrencias.por_especie.items()}
+    por_especie = {
+        d["species_id"]: d
+        for d in db[SPECIES_OCCURRENCE].find({"species_id": {"$in": ids}}, {"_id": 0})
+    }
+    res.com_ocorrencia = len(por_especie)
 
     agora = datetime.now(UTC)
     birdalbum = (settings.BIRDALBUM_REPO, settings.BIRDALBUM_REF)

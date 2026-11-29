@@ -12,6 +12,10 @@ RAW_IBGE = "raw_ibge"
 RAW_BIRDALBUM = "raw_birdalbum"
 RAW_COMMONS = "raw_commons"
 RAW_INATURALIST = "raw_inaturalist"
+# Contagens de listas do eBird pelo GBIF (consultas SQL) e a região imediata de cada
+# município do IBGE: a etapa `ocorrencia` (plano_mapa.md).
+RAW_GBIF_EBIRD = "raw_gbif_ebird"
+RAW_IBGE_REGIOES = "raw_ibge_regioes"
 # Textos do WikiAves colados à mão pela curadoria (plano_texto_manual.md); vale por cima do
 # `raw_wikiaves`, campo a campo, na extração.
 RAW_TEXTO_MANUAL = "raw_texto_manual"
@@ -42,6 +46,8 @@ RAW_COLLECTIONS = (
     RAW_COMMONS,
     RAW_INATURALIST,
     RAW_TEXTO_MANUAL,
+    RAW_GBIF_EBIRD,
+    RAW_IBGE_REGIOES,
 )
 
 # Escritas pelo builder, na ordem do pipeline.

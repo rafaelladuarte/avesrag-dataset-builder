@@ -18,11 +18,14 @@ from avesrag_builder.db.collections import (
     RAW_CBRO,
     RAW_COMMONS,
     RAW_EBIRD,
+    RAW_GBIF_EBIRD,
     RAW_IBGE,
+    RAW_IBGE_REGIOES,
     RAW_INATURALIST,
     RAW_WIKIAVES,
     SPECIES,
     SPECIES_EXTRACTIONS,
+    SPECIES_OCCURRENCE,
     SPECIES_REGISTRY,
     SPECIES_RETRIEVAL_DOCS,
 )
@@ -45,6 +48,7 @@ class Estado:
     pares: int = 0
     pares_validos: int = 0
     pares_sem_texto: int = 0
+    ocorrencias: int = 0  # espécies do escopo com species_occurrence
     lotes_abertos: int = 0
     fichas: int = 0
     com_ilustracao: int = 0
@@ -78,6 +82,9 @@ def proximo_passo(e: Estado) -> str | None:
     faltam = [f for f in PLANILHAS if not e.raw.get(f)]
     if faltam:
         return f"ingest {faltam[0]}"
+    for fonte in ("ibge_regioes", "gbif_ebird"):  # arquivos locais (data/raw/)
+        if not e.raw.get(fonte):
+            return f"ingest {fonte}"
     if e.ebird_municipios == 0:
         return "ingest ebird" + p
     if e.wikiaves_paginas == 0:
@@ -96,6 +103,8 @@ def proximo_passo(e: Estado) -> str | None:
         return f"extract{p} --sem-esperar (lote em andamento; rode de novo mais tarde)"
     if e.pares < e.pares_esperados:
         return "extract" + p
+    if e.ocorrencias == 0:
+        return "ocorrencia" + p
     if e.fichas < e.escopo:
         return "fuse" + p
     if e.sem_dq:
@@ -113,7 +122,8 @@ def linhas(e: Estado) -> list[str]:
         f"raw_*: {raw} · ebird {e.ebird_municipios} município(s) · "
         f"wikiaves {e.raw.get('wikiaves', 0)} ({e.wikiaves_paginas} páginas) · "
         f"birdalbum {e.raw.get('birdalbum', 0)} · commons {e.raw.get('commons', 0)} · "
-        f"inaturalist {e.raw.get('inaturalist', 0)}",
+        f"inaturalist {e.raw.get('inaturalist', 0)} · "
+        f"ibge_regioes {e.raw.get('ibge_regioes', 0)} · gbif_ebird {e.raw.get('gbif_ebird', 0)}",
         f"species_registry: {e.registry} espécies"
         + (
             f"; piloto {e.escopo} de {e.piloto_codigos} do eBird "
@@ -123,6 +133,7 @@ def linhas(e: Estado) -> list[str]:
         ),
         f"species_extractions: {e.pares} de {e.pares_esperados} pares; "
         f"{e.pares_validos} válidas, {e.pares_sem_texto} sem texto; {e.lotes_abertos} lote(s) aberto(s)",
+        f"species_occurrence: {e.ocorrencias} de {e.escopo} espécies",
         f"species: {e.fichas} fichas; apta {e.aptas} ({e.pct_aptas:.1f}%), "
         f"incompleta {e.dq.get('incompleta', 0)}, bloqueada {e.dq.get('bloqueada', 0)}"
         + (f", sem classificação {e.sem_dq}" if e.sem_dq else "")
@@ -152,6 +163,8 @@ def coletar(db: Database, piloto: bool, geocodigo: str) -> Estado:
         ("birdalbum", RAW_BIRDALBUM),
         ("commons", RAW_COMMONS),
         ("inaturalist", RAW_INATURALIST),
+        ("ibge_regioes", RAW_IBGE_REGIOES),
+        ("gbif_ebird", RAW_GBIF_EBIRD),
     ):
         e.raw[fonte] = db[col].estimated_document_count()
     e.ebird_municipios = db[RAW_EBIRD].count_documents({"_id": {"$regex": "^municipio:"}})
@@ -184,6 +197,7 @@ def coletar(db: Database, piloto: bool, geocodigo: str) -> Estado:
     e.pares_validos = ext.count_documents({**no_escopo, "validacao.ok": True})
     e.pares_sem_texto = ext.count_documents({**no_escopo, "validacao.erro": "sem_texto"})
     e.lotes_abertos = db[LLM_BATCHES].count_documents({"status": "enviado"})
+    e.ocorrencias = db[SPECIES_OCCURRENCE].count_documents(no_escopo)
 
     for d in db[SPECIES].find(
         no_escopo, {"_meta.dq_status": 1, "midia.ilustracao.url": 1, "midia.foto.url": 1}

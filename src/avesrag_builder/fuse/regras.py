@@ -342,14 +342,20 @@ def ilustracao(d: DadosEspecie, repo: str, ref: str) -> Campo | None:
     return Campo(valor, Prov(fonte="birdalbum", metodo=d.birdalbum_por))
 
 
+# Da `species_occurrence` para a ficha: tudo menos os municípios (que ficam lá) e o que é
+# só da etapa; listas vazias ficam de fora (a ficha não aceita campo vazio).
+CAMPOS_OCORRENCIA = ("biomas", "brasil", "regioes", "mais_frequente", "meses", "fonte")
+
+
 def ocorrencia(d: DadosEspecie) -> Campo | None:
     occ = d.ocorrencia
     if not occ:
         return None
-    valor: dict[str, Any] = {"n_municipios": occ["n_municipios"]}
-    if occ.get("biomas"):
-        valor["biomas"] = list(occ["biomas"])
-    return Campo(valor, Prov(fonte="ebird+ibge"))
+    valor: dict[str, Any] = {"n_municipios": len(occ.get("municipios") or [])}
+    for campo in CAMPOS_OCORRENCIA:
+        if occ.get(campo):
+            valor[campo] = occ[campo]
+    return Campo(valor, Prov(fonte="gbif_ebird+ibge", ref=(occ.get("fonte") or {}).get("doi")))
 
 
 # ---------------------------------------------------------------------------

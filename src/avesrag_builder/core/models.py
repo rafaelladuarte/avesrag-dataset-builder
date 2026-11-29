@@ -253,9 +253,66 @@ class Atributos(MongoModel):
     atividade: list[str] | None = None
 
 
+class Contagem(MongoModel):
+    """Listas do eBird com a espécie (`listas`) entre as listas do lugar (`total`)."""
+
+    listas: int = Field(ge=0)
+    total: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _listas_no_total(self) -> Contagem:
+        if self.listas > self.total:
+            raise ValueError(f"{self.listas} listas com a espécie em {self.total} listas")
+        return self
+
+
+class RegiaoOcorrencia(Contagem):
+    """Um lugar (região imediata ou município) com a frequência e a faixa da legenda."""
+
+    frequencia: float = Field(ge=0, le=1)  # listas / total, arredondada
+    faixa: TextoNaoVazio  # de config/ocorrencia.yaml, mais "sem_registro" e "sem_dados"
+
+
+class Destaque(MongoModel):
+    """Uma região de "Mais frequente em"."""
+
+    codigo: TextoNaoVazio  # região imediata do IBGE
+    nome: TextoNaoVazio
+    uf: TextoNaoVazio
+    frequencia: float = Field(ge=0, le=1)
+
+
+class Meses(MongoModel):
+    """Janeiro a dezembro, no Brasil e na região imediata do piloto."""
+
+    brasil: list[Contagem] = Field(min_length=12, max_length=12)
+    piloto: list[Contagem] = Field(min_length=12, max_length=12)
+
+
+class FonteOcorrencia(MongoModel):
+    conjunto: TextoNaoVazio
+    doi: TextoNaoVazio  # do conjunto do eBird no GBIF
+    downloads: list[TextoNaoVazio] = Field(min_length=1)  # DOI de cada consulta
+    licenca: TextoNaoVazio
+    periodo: TextoNaoVazio  # ex.: "2016-2025"
+    versao_regras: TextoNaoVazio  # `versao` de config/ocorrencia.yaml
+
+
 class Ocorrencia(MongoModel):
+    """Onde a espécie ocorre no Brasil (eBird via GBIF + IBGE; plano_mapa.md).
+
+    `regioes` traz toda região imediata com alguma lista, inclusive as sem a espécie
+    (`sem_registro`) e as com poucas listas (`sem_dados`); uma região ausente não tem
+    nenhuma lista. Os municípios ficam na `species_occurrence`.
+    """
+
     biomas: list[str] | None = None
-    n_municipios: int | None = Field(default=None, ge=0)
+    n_municipios: int | None = Field(default=None, ge=0)  # municípios com registro
+    brasil: Contagem | None = None
+    regioes: dict[str, RegiaoOcorrencia] | None = None
+    mais_frequente: list[Destaque] | None = None
+    meses: Meses | None = None
+    fonte: FonteOcorrencia | None = None
 
 
 class Ilustracao(MongoModel):
@@ -352,22 +409,33 @@ class Species(MongoModel):
 # ---------------------------------------------------------------------------
 
 
-class Municipio(MongoModel):
+class MunicipioOcorrencia(RegiaoOcorrencia):
     geocodigo: TextoNaoVazio
-    nome: str | None = None
-    uf: str | None = None
-    bioma: str | None = None
+
+
+PonteGbif = Literal["nome", "ebird", "manual"]  # como o nome do registry casou com o GBIF
 
 
 class SpeciesOccurrence(MongoModel):
-    """Municípios e biomas com registro da espécie no eBird. O `_id` é o ObjectId do
-    Mongo; a chave é o `species_id` (índice único), como em `species`."""
+    """A saída da etapa `ocorrencia` para uma espécie: tudo o que vai para
+    `species.ocorrencia` mais os municípios com registro (o dado do zoom de depois).
+    O `_id` é o ObjectId do Mongo; a chave é o `species_id` (índice único)."""
 
     species_id: SpeciesId
-    municipios: list[Municipio] = Field(min_length=1)
+    nome_gbif: TextoNaoVazio
+    ponte: PonteGbif
+    municipios: list[MunicipioOcorrencia] = Field(default_factory=list)  # só com listas > 0
     biomas: list[TextoNaoVazio] = Field(default_factory=list)
-    n_municipios: int = Field(ge=1)
+    brasil: Contagem
+    regioes: dict[str, RegiaoOcorrencia]
+    mais_frequente: list[Destaque] = Field(default_factory=list)
+    meses: Meses
+    fonte: FonteOcorrencia
     atualizado_em: datetime
+
+    @property
+    def n_municipios(self) -> int:
+        return len(self.municipios)
 
 
 # ---------------------------------------------------------------------------

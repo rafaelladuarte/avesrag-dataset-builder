@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     CBRO_XLSX: Path = RAW_DIR / "2021.07.26 CBRO 2021 Zenodo Release.xlsx"
     IBGE_XLSX: Path = RAW_DIR / "Bioma_Predominante_por_Municipio_2024.xlsx"
     WIKIAVES_CSV: Path = RAW_DIR / "wikiaves_especies.csv"
+    # Municípios do IBGE com a região imediata (API de localidades, `?view=nivelado`).
+    IBGE_REGIOES_JSON: Path = RAW_DIR / "ibge_regioes_imediatas.json"
+    # Downloads das consultas SQL do GBIF (eBird), fora do git; ver config/ocorrencia.yaml.
+    GBIF_DIR: Path = RAW_DIR / "gbif"
 
     def require(self, *names: str) -> None:
         """Levanta MissingSettingError se alguma das variáveis estiver vazia."""

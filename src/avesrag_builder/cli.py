@@ -35,6 +35,8 @@ class Fonte(str, Enum):
     commons = "commons"
     inaturalist = "inaturalist"
     texto_manual = "texto_manual"
+    ibge_regioes = "ibge_regioes"
+    gbif_ebird = "gbif_ebird"
 
 
 def nao_implementado(comando: str, marco: str) -> None:
@@ -90,9 +92,11 @@ def ingest(
     from requests import RequestException
 
     from avesrag_builder.core.settings import MissingSettingError
+    from avesrag_builder.core.vocabulario import VocabularioInvalido
     from avesrag_builder.db.connection import get_db
     from avesrag_builder.ingest.base import IdDuplicado
     from avesrag_builder.ingest.escopo import RegistryVazio
+    from avesrag_builder.ingest.gbif_ebird import DownloadAusente
 
     modulo = import_module(f"avesrag_builder.ingest.{fonte.value}")
     ingerir = getattr(modulo, "ingerir", None)
@@ -115,6 +119,8 @@ def ingest(
         PyMongoError,
         InvalidDocument,
         RequestException,
+        DownloadAusente,
+        VocabularioInvalido,
     ) as e:
         typer.echo(f"Falhou: {e}", err=True)
         raise typer.Exit(code=1) from e
@@ -195,8 +201,26 @@ def extract(
 
 
 @app.command()
+def ocorrencia(piloto: bool = OPCAO_PILOTO) -> None:
+    """[etapa 4a] raw_gbif_ebird, raw_ibge_regioes e raw_ibge -> species_occurrence (frequência no eBird)."""
+    from pymongo.errors import PyMongoError
+
+    from avesrag_builder.core.vocabulario import VocabularioInvalido
+    from avesrag_builder.db.connection import get_db
+    from avesrag_builder.ocorrencia.pipeline import executar
+
+    try:
+        resultado = executar(get_db(), piloto=piloto)
+    except (VocabularioInvalido, PyMongoError, ValueError) as e:
+        typer.echo(f"Falhou: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    for linha in resultado.linhas():
+        typer.echo(linha)
+
+
+@app.command()
 def fuse(piloto: bool = OPCAO_PILOTO) -> None:
-    """[etapa 4] registry, extractions e raw_* -> species e species_occurrence (sem chamadas externas)."""
+    """[etapa 4] registry, extractions, species_occurrence e raw_* -> species (sem chamadas externas)."""
     from pymongo.errors import PyMongoError
 
     from avesrag_builder.core.vocabulario import VocabularioInvalido
@@ -395,7 +419,7 @@ def run(
         help="Não espera o lote do extract; se houver lote em andamento, para depois do extract.",
     ),
 ) -> None:
-    """Executa as etapas 2 a 7 em sequência (resolve, extract, fuse, validate, docs, index).
+    """Executa as etapas 2 a 7 em sequência (resolve, extract, ocorrencia, fuse, validate, docs, index).
 
     Para na primeira etapa que falhar. Com tudo em cache, não grava nada nem faz
     chamadas pagas (o `extract` cobra a OPENAI_API_KEY mesmo assim).
@@ -411,6 +435,8 @@ def run(
         if get_db()[LLM_BATCHES].count_documents({"status": "enviado"}):
             typer.echo("Lote do extract em andamento: rode `run` de novo quando ele terminar.")
             raise typer.Exit(code=0)
+    typer.echo("== ocorrencia")
+    ocorrencia(piloto=piloto)
     typer.echo("== fuse")
     fuse(piloto=piloto)
     typer.echo("== validate")

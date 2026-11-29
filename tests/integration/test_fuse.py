@@ -1,7 +1,7 @@
 """Integração: `fuse` e `validate` em banco temporário (pytest -m integration).
 
 Cobre o aceite do Marco 5: uma ficha por espécie do escopo (A3), segunda execução
-sem gravação (A4), `species_occurrence` chaveada por `species_id` (A5) e o
+sem gravação (A4), `species_occurrence` (da etapa `ocorrencia`) chaveada por `species_id` (A5) e o
 `dq_status` mantido quando a ficha não muda e zerado quando muda.
 """
 
@@ -16,7 +16,9 @@ from avesrag_builder.db.collections import (
     RAW_CBRO,
     RAW_COMMONS,
     RAW_EBIRD,
+    RAW_GBIF_EBIRD,
     RAW_IBGE,
+    RAW_IBGE_REGIOES,
     RAW_INATURALIST,
     RAW_WIKIAVES,
     SPECIES,
@@ -25,6 +27,7 @@ from avesrag_builder.db.collections import (
     SPECIES_REGISTRY,
 )
 from avesrag_builder.fuse import species as fuse
+from avesrag_builder.ocorrencia import pipeline as ocorrencia
 from avesrag_builder.validate import pipeline as validate
 
 pytestmark = pytest.mark.integration
@@ -114,6 +117,25 @@ def db(db_temporario):
         PILOTO,
         {"Nome do município": "Uberlândia", "Sigla da UF": "MG", "Bioma predominante": "Cerrado"},
     )
+    _raw(
+        db,
+        RAW_IBGE_REGIOES,
+        PILOTO,
+        {
+            "municipio-id": int(PILOTO),
+            "municipio-nome": "Uberlândia",
+            "UF-sigla": "MG",
+            "UF-nome": "Minas Gerais",
+            "regiao-imediata-id": 310053,
+            "regiao-imediata-nome": "Uberlândia",
+        },
+    )
+    # Frequência no eBird pelo GBIF: 1.000 listas em Uberlândia, o bem-te-vi em 800 e o
+    # tiziu em 300; o sanhaço não aparece.
+    lugar = ["Minas Gerais", "Uberlândia", "BRA.13.1_2", 1]
+    _raw(db, RAW_GBIF_EBIRD, "listas", {"linhas": [[*lugar, 1000]]})
+    _raw(db, RAW_GBIF_EBIRD, "especie:Pitangus sulphuratus", {"linhas": [[*lugar, 800]]})
+    _raw(db, RAW_GBIF_EBIRD, "especie:Volatinia jacarina", {"linhas": [[*lugar, 300]]})
     album = {"sticker_license": "CC-BY-4.0", "meets_quality_bar": "True", "reference_type": "photo"}
     # bem-te-vi casa pelo código do eBird (nome diferente na AviList); tiziu, pelo nome.
     _raw(
@@ -191,6 +213,8 @@ def db(db_temporario):
 
 
 def test_fuse_e_validate_do_piloto(db, settings):
+    occ_res = ocorrencia.executar(db, piloto=True, settings=settings)
+    assert (occ_res.gravacao.inseridos, occ_res.pct_casado) == (2, 100.0)
     r1 = fuse.executar(db, piloto=True, settings=settings)
     assert r1.escopo == 2
     assert r1.species.inseridos == 2
@@ -202,7 +226,11 @@ def test_fuse_e_validate_do_piloto(db, settings):
     bem_te_vi = fichas["sp_pitangus_sulphuratus"]
     assert bem_te_vi["atributos"]["tamanho"] == ["medio"]
     assert bem_te_vi["atributos"]["bico_tipo"] == "granivoro"
-    assert bem_te_vi["ocorrencia"] == {"biomas": ["Cerrado"], "n_municipios": 1}
+    occ_bem_te_vi = bem_te_vi["ocorrencia"]
+    assert (occ_bem_te_vi["biomas"], occ_bem_te_vi["n_municipios"]) == (["Cerrado"], 1)
+    assert occ_bem_te_vi["regioes"]["310053"]["faixa"] == "comum"
+    assert "municipios" not in occ_bem_te_vi
+    assert r1.com_ocorrencia == 2
     assert bem_te_vi["midia"]["ilustracao"]["url"].endswith("/s/a.webp")
     assert bem_te_vi["_prov"]["midia.ilustracao"] == {"fonte": "birdalbum", "metodo": "ebird"}
     assert bem_te_vi["midia"]["foto"]["url"].endswith("/photos/5/medium.jpg")
@@ -236,13 +264,15 @@ def test_fuse_e_validate_do_piloto(db, settings):
 
 
 def test_segunda_execucao_nao_grava(db, settings):
+    ocorrencia.executar(db, piloto=True, settings=settings)
     fuse.executar(db, piloto=True, settings=settings)
     validate.executar(db, piloto=True, settings=settings)
     antes = {d["species_id"]: d["_meta"]["built_at"] for d in db[SPECIES].find()}
 
+    o2 = ocorrencia.executar(db, piloto=True, settings=settings)
+    assert (o2.gravacao.gravados, o2.gravacao.inalterados) == (0, 2)
     r2 = fuse.executar(db, piloto=True, settings=settings)
     assert (r2.species.gravados, r2.species.inalterados) == (0, 2)
-    assert (r2.ocorrencia.gravados, r2.ocorrencia.inalterados) == (0, 2)
     v2 = validate.executar(db, piloto=True, settings=settings)
     assert (v2.gravados, v2.inalterados) == (0, 2)
 
