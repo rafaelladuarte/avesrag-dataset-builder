@@ -193,6 +193,8 @@ class Extraction(MongoModel):
 
 
 LoteStatus = Literal["enviado", "coletado", "falhou"]
+# Etapa dona do lote: o `extract` só coleta os dele (lotes antigos não têm o campo).
+LoteEtapa = Literal["extract", "descrever-imagem"]
 
 
 class LoteLLM(MongoModel):
@@ -202,6 +204,7 @@ class LoteLLM(MongoModel):
     fornecedor: TextoNaoVazio
     pedidos: list[TextoNaoVazio] = Field(min_length=1)  # custom_id de cada pedido
     status: LoteStatus = "enviado"
+    etapa: LoteEtapa = "extract"
     criado_em: datetime
     atualizado_em: datetime | None = None
     erro: str | None = None

@@ -1,4 +1,4 @@
-"""Contratos de saída dos prompts b01–b03, gerados do `vocabulario.yaml`.
+"""Contratos de saída dos prompts b01–b04, gerados do `vocabulario.yaml` (b01 e b02).
 
 Cada atributo vira uma chave com uma lista de `{valor, evidencia}` (em
 `cores_por_parte`, `{parte, cor, evidencia}`) ou `null`. Os valores são `Literal`
@@ -20,6 +20,8 @@ from avesrag_builder.core.vocabulario import ATRIBUTO_CORES_POR_PARTE, Vocabular
 DOMINIOS_B03 = ("aparencia", "comportamento_ambiente", "voz_habitos")
 # O prompt pede até ~600 caracteres; a validação tolera um pouco mais.
 LIMITE_TEXTO_B03 = 700
+# Descrição visual pela ilustração (b04): uma frase curta.
+LIMITES_DESCRICAO_B04 = (20, 350)
 # Palavras-chave de JSON Schema que o modo estrito não aceita ou que não interessam
 # ao modelo (a validação Pydantic cuida delas depois).
 _CHAVES_FORA_DO_ESTRITO = {"default", "minLength", "maxLength", "minItems", "maxItems", "title"}
@@ -101,6 +103,23 @@ class B03TextosBusca(_Base):
         return self
 
 
+class B04DescricaoImagem(_Base):
+    """Uma frase livre com o que se vê na imagem (sem vocabulário, para não induzir)."""
+
+    descricao: str
+
+    @model_validator(mode="after")
+    def _frase(self) -> B04DescricaoImagem:
+        texto = self.descricao.strip()
+        minimo, maximo = LIMITES_DESCRICAO_B04
+        if not minimo <= len(texto) <= maximo:
+            raise ValueError(f"descricao: {len(texto)} caracteres (de {minimo} a {maximo})")
+        if "\n" in texto:
+            raise ValueError("descricao: mais de uma linha")
+        self.descricao = texto
+        return self
+
+
 # Nome do schema no YAML do prompt -> construtor do contrato (atributos do prompt, vocabulário).
 CONSTRUTORES: dict[str, Callable[[list[str], Vocabulario], type[BaseModel]]] = {
     "B01Aparencia": lambda attrs, voc: contrato_atributos("B01Aparencia", attrs, voc, True),
@@ -108,6 +127,7 @@ CONSTRUTORES: dict[str, Callable[[list[str], Vocabulario], type[BaseModel]]] = {
         "B02Comportamento", attrs, voc, False
     ),
     "B03TextosBusca": lambda attrs, voc: B03TextosBusca,
+    "B04DescricaoImagem": lambda attrs, voc: B04DescricaoImagem,
 }
 SCHEMAS = set(CONSTRUTORES)
 

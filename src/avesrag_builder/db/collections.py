@@ -25,6 +25,9 @@ SPECIES_EXTRACTIONS = "species_extractions"
 SPECIES_OCCURRENCE = "species_occurrence"
 SPECIES = "species"
 SPECIES_RETRIEVAL_DOCS = "species_retrieval_docs"
+# Descrição visual de cada espécie pela ilustração (b04, `descrever-imagem`): só para avaliação,
+# nenhuma outra etapa lê.
+SPECIES_IMAGE_DESCRIPTIONS = "species_image_descriptions"
 
 # Correções manuais (curadoria) por espécie: o `fuse` as aplica por cima de todas as fontes.
 SPECIES_OVERRIDES = "species_overrides"
@@ -32,8 +35,10 @@ SPECIES_OVERRIDES = "species_overrides"
 # Coleta temporária da curadoria (escrita pelo assistant): o texto colado, antes do `ingest texto_manual`.
 REVISAO_TEXTO_WIKIAVES = "revisao_texto_wikiaves"
 
-# Operacional: lotes enviados à API de batch do LLM, para retomar o `extract`.
+# Operacional: lotes enviados à API de batch do LLM, para retomar o `extract` e o
+# `descrever-imagem` (campo `etapa`; os lotes sem ele são do `extract`).
 LLM_BATCHES = "llm_batches"
+LOTES_ABERTOS_DO_EXTRACT = {"status": "enviado", "etapa": {"$in": [None, "extract"]}}
 
 RAW_COLLECTIONS = (
     RAW_WIKIAVES,
@@ -58,6 +63,7 @@ BUILDER_COLLECTIONS = (
     SPECIES_OCCURRENCE,
     SPECIES,
     SPECIES_RETRIEVAL_DOCS,
+    SPECIES_IMAGE_DESCRIPTIONS,
 )
 
 # Collections com um doc por espécie: `_id` é ObjectId e o slug fica em `species_id`.

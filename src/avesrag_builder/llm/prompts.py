@@ -2,7 +2,8 @@
 
 Um YAML por prompt (Modelo de Dados > Prompts e contratos JSON). O bloco de
 valores permitidos é injetado do `vocabulario.yaml` em `{vocabulario}`; os
-textos do WikiAves listados em `campos` entram em `entrada`.
+textos do WikiAves listados em `campos` entram em `entrada`. Um prompt com
+`imagem: true` (o b04) recebe uma imagem e pode não ter texto de entrada.
 """
 
 from __future__ import annotations
@@ -23,6 +24,9 @@ from avesrag_builder.core.vocabulario import (
 # Textos da página do WikiAves (`raw_wikiaves.dados.pagina`) que um prompt pode usar.
 CAMPOS_WIKIAVES = ("caracteristicas", "alimentacao", "habitos", "reproducao")
 PROMPTS_DO_BUILDER = ("b01_aparencia", "b02_comportamento", "b03_textos_busca")
+# Fora do `extract`: a descrição visual pela ilustração (`descrever-imagem`).
+PROMPT_DESCRICAO_IMAGEM = "b04_descricao_imagem"
+DETALHES_IMAGEM = ("low", "high", "auto")
 
 
 class PromptInvalido(VocabularioInvalido):
@@ -42,7 +46,9 @@ class Prompt(BaseModel):
     temperatura: float | None = None  # null: o parâmetro não é enviado
     schema_: str = Field(alias="schema")
     vocabulario: list[str]
-    campos: list[str] = Field(min_length=1)
+    campos: list[str] = Field(default_factory=list)
+    imagem: bool = False  # o pedido leva uma imagem (Pedido.imagens)
+    detalhe_imagem: str | None = None  # "low", "high" ou "auto"; só com imagem
     system: str
     entrada: str
 
@@ -61,6 +67,13 @@ class Prompt(BaseModel):
 
 def _erros_de_conteudo(p: Prompt, vocabulario: Vocabulario, schemas: set[str]) -> list[str]:
     erros = []
+    if not p.campos and not p.imagem:
+        erros.append("campos: vazio (só um prompt com imagem pode não ter texto de entrada)")
+    if p.detalhe_imagem is not None:
+        if not p.imagem:
+            erros.append("detalhe_imagem: só vale com imagem: true")
+        elif p.detalhe_imagem not in DETALHES_IMAGEM:
+            erros.append(f"detalhe_imagem: {p.detalhe_imagem!r} ({', '.join(DETALHES_IMAGEM)})")
     if p.schema_nome not in schemas:
         erros.append(f"schema: {p.schema_nome!r} não existe ({', '.join(sorted(schemas))})")
     conhecidos = {*vocabulario.atributos, ATRIBUTO_CORES_POR_PARTE}

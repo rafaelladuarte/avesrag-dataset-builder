@@ -36,13 +36,31 @@ _SITUACAO = {
 }
 
 
+def _conteudo_usuario(pedido: Pedido) -> str | list[dict[str, Any]]:
+    if not pedido.imagens:
+        return pedido.entrada
+    partes: list[dict[str, Any]] = []
+    if pedido.entrada:
+        partes.append({"type": "text", "text": pedido.entrada})
+    for url in pedido.imagens:
+        imagem: dict[str, Any] = {"url": url}
+        if pedido.detalhe_imagem:
+            imagem["detail"] = pedido.detalhe_imagem
+        partes.append({"type": "image_url", "image_url": imagem})
+    return partes
+
+
 def corpo(pedido: Pedido) -> dict[str, Any]:
-    """Corpo do Chat Completions; `temperature` só vai quando o prompt define."""
+    """Corpo do Chat Completions; `temperature` só vai quando o prompt define.
+
+    Sem imagens, o conteúdo do usuário é o texto puro (como sempre foi); com imagens,
+    vira a lista de partes do formato multimodal, o texto primeiro.
+    """
     body: dict[str, Any] = {
         "model": pedido.modelo,
         "messages": [
             {"role": "system", "content": pedido.system},
-            {"role": "user", "content": pedido.entrada},
+            {"role": "user", "content": _conteudo_usuario(pedido)},
         ],
         "response_format": {"type": "json_schema", "json_schema": pedido.schema},
     }

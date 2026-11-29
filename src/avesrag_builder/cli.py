@@ -200,6 +200,66 @@ def extract(
         typer.echo(linha)
 
 
+@app.command("descrever-imagem")
+def descrever_imagem(
+    piloto: bool = OPCAO_PILOTO,
+    limite: int = typer.Option(
+        0, "--limite", min=0, help="No máximo N espécies (0 = sem limite); para calibrar."
+    ),
+    refazer: bool = typer.Option(
+        False, "--refazer", help="Descreve de novo mesmo as que já estão em cache (pago)."
+    ),
+    sem_esperar: bool = typer.Option(
+        False, "--sem-esperar", help="Só envia o lote; a próxima execução coleta."
+    ),
+    sincrono: bool = typer.Option(
+        False, "--sincrono", help="Chamadas diretas, sem a API de batch (custa o dobro)."
+    ),
+    especie: list[str] = typer.Option(
+        [], "--especie", help="Só este species_id (repita a opção para várias); para conferir."
+    ),
+) -> None:
+    """[avaliação] Ilustração da ficha -> species_image_descriptions (LLM com imagem em batch, b04).
+
+    Uma frase de descrição visual por espécie, para comparar com as descrições de pessoas.
+    Nenhuma etapa lê essa collection: nada entra na ficha, na busca nem no embedding.
+    """
+    from pymongo.errors import PyMongoError
+
+    from avesrag_builder.core.settings import MissingSettingError, get_settings
+    from avesrag_builder.core.vocabulario import VocabularioInvalido
+    from avesrag_builder.db.connection import get_db
+    from avesrag_builder.extract.imagem import executar
+    from avesrag_builder.llm import fornecedor
+    from avesrag_builder.llm.base import ErroFornecedor
+
+    try:
+        settings = get_settings()
+        llm = fornecedor(settings)  # cobra a chave antes de conectar ao banco
+        resultado = executar(
+            get_db(),
+            llm,
+            settings,
+            piloto=piloto,
+            limite=limite,
+            refazer=refazer,
+            esperar=not sem_esperar,
+            sincrono=sincrono,
+            especies=especie or None,
+        )
+    except (
+        MissingSettingError,
+        VocabularioInvalido,
+        ErroFornecedor,
+        PyMongoError,
+        ValueError,
+    ) as e:
+        typer.echo(f"Falhou: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    for linha in resultado.linhas():
+        typer.echo(linha)
+
+
 @app.command()
 def ocorrencia(piloto: bool = OPCAO_PILOTO) -> None:
     """[etapa 4a] raw_gbif_ebird, raw_ibge_regioes e raw_ibge -> species_occurrence (frequência no eBird)."""
@@ -429,10 +489,10 @@ def run(
     typer.echo("== extract")
     extract(piloto=piloto, limite=0, sem_esperar=sem_esperar, sincrono=False)
     if sem_esperar:
-        from avesrag_builder.db.collections import LLM_BATCHES
+        from avesrag_builder.db.collections import LLM_BATCHES, LOTES_ABERTOS_DO_EXTRACT
         from avesrag_builder.db.connection import get_db
 
-        if get_db()[LLM_BATCHES].count_documents({"status": "enviado"}):
+        if get_db()[LLM_BATCHES].count_documents(LOTES_ABERTOS_DO_EXTRACT):
             typer.echo("Lote do extract em andamento: rode `run` de novo quando ele terminar.")
             raise typer.Exit(code=0)
     typer.echo("== ocorrencia")

@@ -12,6 +12,7 @@ from pymongo.database import Database
 
 from avesrag_builder.db.collections import (
     LLM_BATCHES,
+    LOTES_ABERTOS_DO_EXTRACT,
     RAW_AVONET,
     RAW_BIRDALBUM,
     RAW_BIRDBASE,
@@ -196,7 +197,7 @@ def coletar(db: Database, piloto: bool, geocodigo: str) -> Estado:
     e.pares = ext.count_documents(no_escopo)
     e.pares_validos = ext.count_documents({**no_escopo, "validacao.ok": True})
     e.pares_sem_texto = ext.count_documents({**no_escopo, "validacao.erro": "sem_texto"})
-    e.lotes_abertos = db[LLM_BATCHES].count_documents({"status": "enviado"})
+    e.lotes_abertos = db[LLM_BATCHES].count_documents(LOTES_ABERTOS_DO_EXTRACT)
     e.ocorrencias = db[SPECIES_OCCURRENCE].count_documents(no_escopo)
 
     for d in db[SPECIES].find(

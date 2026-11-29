@@ -22,6 +22,8 @@ class Pedido:
     entrada: str
     schema: dict[str, Any]  # {"name", "strict", "schema"} (formato json_schema da OpenAI)
     temperatura: float | None = None
+    imagens: tuple[str, ...] = ()  # URLs de imagem enviadas junto com a entrada (b04)
+    detalhe_imagem: str | None = None  # "low", "high" ou "auto"; None: o padrão da API
 
 
 @dataclass(frozen=True)

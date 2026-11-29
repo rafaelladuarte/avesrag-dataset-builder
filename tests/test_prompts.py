@@ -71,6 +71,9 @@ def test_texto_com_chaves_nao_quebra_a_entrada(voc, tmp_path, base):
         ({"system": "sem placeholder"}, "system"),
         ({"temperatura": "zero"}, "temperatura"),
         ({"extra": 1}, "extra"),
+        ({"campos": [], "entrada": "Descreva."}, "campos"),
+        ({"detalhe_imagem": "low"}, "detalhe_imagem"),
+        ({"imagem": True, "detalhe_imagem": "media"}, "detalhe_imagem"),
     ],
 )
 def test_prompt_invalido(voc, tmp_path, base, mudanca, erro):

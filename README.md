@@ -145,7 +145,7 @@ O pipeline é uma sequência de comandos. Três regras valem para todos:
 
 - **Cada etapa lê só das anteriores** e pode ser rodada sozinha.
 - **Rodar de novo é seguro:** se nada mudou na fonte, nada é gravado e nada é pago de novo.
-- **O LLM aparece só no `extract`.** O resto é determinístico e vem dos arquivos de `config/` (o `docs` só gera embeddings).
+- **O LLM aparece só no `extract`** (e no `descrever-imagem`, que é só para avaliação). O resto é determinístico e vem dos arquivos de `config/` (o `docs` só gera embeddings).
 
 | Comando | O que faz | Grava em |
 | --- | --- | --- |
@@ -157,6 +157,7 @@ O pipeline é uma sequência de comandos. Três regras valem para todos:
 | `validate` | classifica as fichas em apta, incompleta ou bloqueada | `_meta.dq_status` |
 | `docs` | gera os documentos de busca das espécies aptas | `species_retrieval_docs` |
 | `index` | cria os índices de busca (`--fumaca` roda as consultas de teste) | índices do MongoDB |
+| `descrever-imagem` | descreve a ilustração de cada ficha numa frase, com LLM (só para avaliação; nenhuma etapa lê) | `species_image_descriptions` |
 | `publicar --uri` | copia `species` e `species_retrieval_docs` para outro MongoDB (o do beta) e prepara a busca lá | o banco de destino |
 | `status` | mostra o estado de cada etapa e o próximo passo | — |
 | `run [--piloto]` | roda do `resolve` ao `index` (com a `ocorrencia` antes do `fuse`) | — |
@@ -259,6 +260,16 @@ A resposta segue um JSON Schema estrito, gerado do `config/vocabulario.yaml`. Ca
 
 </details>
 
+### Descrição pela ilustração (opcional, só para avaliação)
+
+```bash
+poetry run avesrag-builder descrever-imagem --piloto --limite 1 --sincrono   # teste: 1 espécie, chamada direta
+poetry run avesrag-builder descrever-imagem --piloto                         # piloto inteiro, pela API de batch
+poetry run avesrag-builder descrever-imagem --piloto --sem-esperar           # só envia ou coleta o lote e sai
+```
+
+Depois do `fuse`. O prompt `b04_descricao_imagem` manda a ilustração do Bird Album (`midia.ilustracao`) ao `gpt-4o-mini` e pede uma frase livre no padrão em que uma pessoa descreve a ave (barriga e peito, dorso e asas, garganta, cabeça, bico e as marcas que se destacam; sem o porte, porque a imagem não tem escala, e sem o nome da espécie). O prompt não leva o vocabulário nem uma lista de marcas, para não sugerir o que procurar: a frase guarda só o que o modelo vê. Ela vai para `species_image_descriptions`, com a imagem, a referência da ilustração (foto, quadro ou descrição) e o crédito; nada entra na ficha, na busca nem no embedding. O cache é o mesmo do `extract` (`input_hash` com a URL da imagem, mais a `versao`), o lote fica em `llm_batches` com `etapa: descrever-imagem` (o `extract` não o coleta) e o relatório vai para `reports/descricao_imagem.tsv`. `--especie <species_id>` (repetível) limita a algumas espécies. A ilustração é gerada por IA: um erro dela vira um erro da descrição.
+
 ### 4. Fusão e validação
 
 ```bash
@@ -339,7 +350,7 @@ Só as chaves de API são obrigatórias, e cada uma só é cobrada pelo comando 
 
 | Variável | Para quê |
 | --- | --- |
-| `OPENAI_API_KEY` | `extract`, `docs` (só quando há embedding a gerar) e `index --fumaca` |
+| `OPENAI_API_KEY` | `extract`, `descrever-imagem`, `docs` (só quando há embedding a gerar) e `index --fumaca` |
 | `EBIRD_API_KEY` | `ingest ebird` |
 
 <details>

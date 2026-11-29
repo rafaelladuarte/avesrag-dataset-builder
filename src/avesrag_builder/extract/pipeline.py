@@ -33,6 +33,7 @@ from avesrag_builder.core.settings import Settings, get_settings
 from avesrag_builder.core.vocabulario import Vocabulario, vocabulario_padrao
 from avesrag_builder.db.collections import (
     LLM_BATCHES,
+    LOTES_ABERTOS_DO_EXTRACT,
     RAW_TEXTO_MANUAL,
     RAW_WIKIAVES,
     SPECIES_EXTRACTIONS,
@@ -346,7 +347,7 @@ class Extrator:
     def _lotes_abertos(self, tarefas: dict[str, Tarefa], esperar: bool) -> set[str]:
         """Coleta os lotes enviados antes; devolve os custom_id ainda em andamento."""
         em_andamento: set[str] = set()
-        for lote in list(self.db[LLM_BATCHES].find({"status": "enviado"})):
+        for lote in list(self.db[LLM_BATCHES].find(LOTES_ABERTOS_DO_EXTRACT)):
             situacao = self.fornecedor.situacao_lote(lote["_id"])
             status = situacao.status
             if status == "em_andamento" and esperar:
@@ -374,7 +375,7 @@ class Extrator:
             )
 
         # Espécies de lotes abertos entram também, para não descartar respostas já pagas.
-        abertos = self.db[LLM_BATCHES].find({"status": "enviado"}, {"pedidos": 1})
+        abertos = self.db[LLM_BATCHES].find(LOTES_ABERTOS_DO_EXTRACT, {"pedidos": 1})
         dos_lotes = {pid.split(":")[0] for lote in abertos for pid in lote["pedidos"]}
         tarefas = self.tarefas(sorted(set(ids) | dos_lotes))
         do_escopo = {pid: t for pid, t in tarefas.items() if t.species_id in set(ids)}
