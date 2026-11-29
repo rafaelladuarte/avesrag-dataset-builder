@@ -1,0 +1,2 @@
+{"sendNotification": true, "format": "SQL_TSV_ZIP",
+ "sql": "SELECT stateprovince, county, level2gid, \"month\", COUNT(DISTINCT eventid) AS listas FROM occurrence WHERE datasetkey = '4fa7b334-ce0d-4e88-aaae-2e0c138d049e' AND countrycode = 'BR' AND \"year\" >= 2016 AND \"year\" <= 2025 GROUP BY stateprovince, county, level2gid, \"month\""}

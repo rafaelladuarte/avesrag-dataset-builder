@@ -206,3 +206,5 @@ reports/*
 
 avesrag-dataset-builder/docs/guias/
 docs/guias/*.pdf
+# Downloads do GBIF (eBird, plano_mapa.md): grandes; a consulta fica em config/gbif_sql/ e a citação no DOI de cada download
+data/raw/gbif/
