@@ -1,0 +1,82 @@
+# Regras da Wikipedia como fonte (planos/plano_wikipedia.md, B15).
+#
+# O `ingest wikipedia` grava o artigo como veio, cortado pelos títulos, sem escolher nada.
+# Este arquivo diz a que grupo cada seção do artigo em inglês pertence (quem a usa) e
+# quais não se traduzem. Uma seção cujo título não casa com nenhum grupo vai para `outros`
+# e é traduzida do mesmo jeito (decisão da usuária, 30/11). A introdução (a seção sem
+# título) é sempre do grupo `introducao`.
+#
+# Os títulos são comparados sem diferença de maiúsculas e de espaços nas pontas. Uma
+# subseção sem título conhecido herda o grupo da seção de cima ("Breeding" debaixo de
+# "Behaviour and ecology" já tem título próprio; "Courtship" debaixo dela herdaria
+# `comportamento`).
+versao: "1.0"
+
+grupos:
+  descricao:
+    - Description
+    - Identification
+    - Appearance
+    - Plumage
+    - Morphology
+    - Similar species
+    - Field identification
+  comportamento:
+    - Behaviour
+    - Behavior
+    - Behaviour and ecology
+    - Behavior and ecology
+    - Ecology
+    - Ecology and behaviour
+    - Ecology and behavior
+    - Food and feeding
+    - Feeding
+    - Diet
+    - Diet and feeding
+    - Breeding
+    - Reproduction
+    - Nesting
+    - Voice
+    - Vocalizations
+    - Vocalisations
+    - Vocalization
+    - Vocalisation
+    - Calls
+    - Song
+    - Movements
+    - Migration
+  habitat:
+    - Habitat
+    - Distribution
+    - Distribution and habitat
+    - Habitat and distribution
+    - Range
+    - Range and habitat
+  taxonomia:
+    - Taxonomy
+    - Taxonomy and systematics
+    - Systematics
+    - Etymology
+    - Subspecies
+    - Taxonomy and etymology
+  conservacao:
+    - Status
+    - Conservation
+    - Conservation status
+    - Status and conservation
+    - Threats
+
+# Seções que ficam só no raw_wikipedia: listas de citações e links, que não descrevem a ave.
+nao_traduzir:
+  - References
+  - Footnotes
+  - Notes
+  - Citations
+  - Sources
+  - Bibliography
+  - Further reading
+  - External links
+  - See also
+  - Gallery
+  - Notes and references
+  - Cited texts

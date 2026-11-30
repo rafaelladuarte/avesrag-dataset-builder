@@ -80,6 +80,7 @@ Os passos 3 a 5 também rodam juntos com `poetry run avesrag-builder run --pilot
 | `resolve` | ~2 s | — |
 | `ingest commons --piloto` | ~1 min | — |
 | `ingest inaturalist --piloto` | ~36 min (3 chamadas por espécie, 1 por segundo) | — |
+| `ingest wikipedia --piloto` | ~15 min (um artigo por chamada, 1 por segundo; segundos quando nada mudou) | — |
 | `extract --piloto` | **até 24 h** de espera do lote (9 h 40 min no desenvolvimento) | ~US$ 0,30 |
 | `ingest gbif_ebird` | ~20 s (2,5 milhões de linhas) | — |
 | `ocorrencia --piloto` | ~20 s | — |
@@ -196,6 +197,12 @@ poetry run avesrag-builder ingest inaturalist --piloto  # ~36 min: até 5 fotos 
 
 ```bash
 poetry run avesrag-builder ingest texto_manual          # segundos: divide e grava; só as espécies coladas
+```
+
+**Wikipedia, depois do `resolve` (opcional; `planos/plano_wikipedia.md`, B15):** os artigos da Wikipedia em inglês e em português de cada espécie, achados pelo nome científico no Wikidata e lidos em texto puro pela API do MediaWiki, sem scraping. Um documento por item do Wikidata em `raw_wikipedia`, com o texto como veio, o texto dividido pelos títulos (`secoes`), a revisão (`revid`) e a licença. O artigo com a mesma revisão da última coleta é reaproveitado, então rodar de novo sem edição na Wikipedia só confere as revisões; `--refazer` baixa tudo. O relatório vai para `reports/wikipedia/`: `cobertura.tsv` (uma linha por espécie: os itens, os artigos e o tamanho da seção de descrição) e `titulos_outros.tsv` (os títulos de seção que não estão em `config/wikipedia.yaml`). Por enquanto nenhuma etapa lê o `raw_wikipedia`: a tradução e o uso na ficha vêm depois do piloto do plano.
+
+```bash
+poetry run avesrag-builder ingest wikipedia --piloto    # ~15 min: artigos en e pt de cada espécie
 ```
 
 O `inaturalist` pula as espécies já gravadas, e uma execução interrompida retoma de onde parou; `--refazer` baixa tudo de novo. As fotos seguem a ordem dos votos, mas quase todas as observações têm 0 votos, e no empate a ordem é a da API, que pode mudar com o tempo: no piloto, um `--refazer` uma hora depois da coleta trocou as fotos de 56 de 432 espécies.
@@ -459,6 +466,7 @@ docs/legado/              # documentação e dados tratados da v1
 | [eBird via GBIF](https://doi.org/10.15468/aomfnb) ("EOD – eBird Observation Dataset") | frequência de cada espécie por município e mês (2016 a 2025) | `gbif/` (dois downloads de consultas SQL, fora do git) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Bird Album](https://birdalbum.com/) ([repositório](https://github.com/alchaincyf/huashu-bird-sticker)) | ilustração de cada espécie, **gerada por IA** (mídia secundária) | — (baixado do GitHub num commit fixo) | ilustrações [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); dados MIT |
 | [Wikimedia Commons](https://commons.wikimedia.org/) (via [Wikidata](https://www.wikidata.org/), imagem P18) | foto de cada espécie (mídia principal) | — (API) | uma licença por imagem; só entram CC0, domínio público, CC BY e CC BY-SA (`config/regras_midia.yaml`), com o autor e o link de cada foto. Dados do Wikidata: CC0 |
+| [Wikipedia](https://en.wikipedia.org/) em inglês e em português (via [Wikidata](https://www.wikidata.org/), P225) | texto dos artigos de cada espécie (`raw_wikipedia`; ainda não entra na ficha) | — (API) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): texto reproduzido ou traduzido exige atribuição e a mesma licença; os atributos extraídos são fatos. Dados do Wikidata: CC0 |
 | [iNaturalist](https://www.inaturalist.org/) | foto de cada espécie (mídia principal; a do Brasil tem preferência), de observações "research grade" | — (API, sem chave) | uma licença por foto; só entram CC0, CC BY e CC BY-SA (`config/regras_midia.yaml`), com o autor e o link de cada foto |
 
 **Citações** (exigidas pela CC BY):

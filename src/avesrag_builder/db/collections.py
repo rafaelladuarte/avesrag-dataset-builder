@@ -12,6 +12,8 @@ RAW_IBGE = "raw_ibge"
 RAW_BIRDALBUM = "raw_birdalbum"
 RAW_COMMONS = "raw_commons"
 RAW_INATURALIST = "raw_inaturalist"
+# Artigos da Wikipedia em inglês e em português, pelo Wikidata (plano_wikipedia.md, B15).
+RAW_WIKIPEDIA = "raw_wikipedia"
 # Contagens de listas do eBird pelo GBIF (consultas SQL) e a região imediata de cada
 # município do IBGE: a etapa `ocorrencia` (plano_mapa.md).
 RAW_GBIF_EBIRD = "raw_gbif_ebird"
@@ -53,6 +55,7 @@ RAW_COLLECTIONS = (
     RAW_TEXTO_MANUAL,
     RAW_GBIF_EBIRD,
     RAW_IBGE_REGIOES,
+    RAW_WIKIPEDIA,
 )
 
 # Escritas pelo builder, na ordem do pipeline.

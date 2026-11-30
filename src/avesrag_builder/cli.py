@@ -37,6 +37,7 @@ class Fonte(str, Enum):
     texto_manual = "texto_manual"
     ibge_regioes = "ibge_regioes"
     gbif_ebird = "gbif_ebird"
+    wikipedia = "wikipedia"
 
 
 def nao_implementado(comando: str, marco: str) -> None:
@@ -69,14 +70,17 @@ def ingest(
     piloto: bool = typer.Option(
         False,
         "--piloto",
-        help="ebird, wikiaves, commons e inaturalist: só o município do piloto e as suas espécies.",
+        help=(
+            "ebird, wikiaves, commons, inaturalist e wikipedia: "
+            "só o município do piloto e as suas espécies."
+        ),
     ),
     refazer: bool = typer.Option(
         False,
         "--refazer",
         help=(
-            "ebird, wikiaves e inaturalist: baixa de novo o que já está em raw_ebird, "
-            "raw_wikiaves ou raw_inaturalist."
+            "ebird, wikiaves, inaturalist e wikipedia: baixa de novo o que já está em "
+            "raw_ebird, raw_wikiaves, raw_inaturalist ou raw_wikipedia."
         ),
     ),
     limite: int = typer.Option(
