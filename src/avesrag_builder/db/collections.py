@@ -31,6 +31,10 @@ SPECIES_RETRIEVAL_DOCS = "species_retrieval_docs"
 # nenhuma outra etapa lê.
 SPECIES_IMAGE_DESCRIPTIONS = "species_image_descriptions"
 
+# Tradução para o português das seções dos artigos da Wikipedia em inglês (`traduzir`, b05;
+# plano_wikipedia.md): um documento por parte de artigo; nenhuma etapa lê ainda.
+WIKIPEDIA_TRADUCOES = "wikipedia_traducoes"
+
 # Correções manuais (curadoria) por espécie: o `fuse` as aplica por cima de todas as fontes.
 SPECIES_OVERRIDES = "species_overrides"
 
@@ -38,7 +42,7 @@ SPECIES_OVERRIDES = "species_overrides"
 REVISAO_TEXTO_WIKIAVES = "revisao_texto_wikiaves"
 
 # Operacional: lotes enviados à API de batch do LLM, para retomar o `extract` e o
-# `descrever-imagem` (campo `etapa`; os lotes sem ele são do `extract`).
+# `descrever-imagem` e o `traduzir` (campo `etapa`; os lotes sem ele são do `extract`).
 LLM_BATCHES = "llm_batches"
 LOTES_ABERTOS_DO_EXTRACT = {"status": "enviado", "etapa": {"$in": [None, "extract"]}}
 
@@ -67,6 +71,7 @@ BUILDER_COLLECTIONS = (
     SPECIES,
     SPECIES_RETRIEVAL_DOCS,
     SPECIES_IMAGE_DESCRIPTIONS,
+    WIKIPEDIA_TRADUCOES,
 )
 
 # Collections com um doc por espécie: `_id` é ObjectId e o slug fica em `species_id`.

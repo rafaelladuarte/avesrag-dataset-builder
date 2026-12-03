@@ -37,13 +37,27 @@ def db(db_temporario):
 class ClienteFalso:
     """Responde como o Wikidata e o MediaWiki, contando as chamadas por tipo."""
 
-    def __init__(self, revid_en=1387535674, falhar_artigo=False):
+    def __init__(self, revid_en=1387535674, falhar_artigo=False, redireciona=False):
         self.revid_en = revid_en
         self.falhar_artigo = falhar_artigo
+        self.redireciona = redireciona  # "Sem artigo" leva ao artigo do item Q8 (nome antigo)
         self.chamadas: list[str] = []
 
     def get(self, url, params=None):
         params = params or {}
+        if url == w.SPARQL_URL and "VALUES ?item" in params["query"]:
+            self.chamadas.append("sparql:itens")
+            return {
+                "results": {
+                    "bindings": [
+                        {
+                            "item": {"value": "http://www.wikidata.org/entity/Q8"},
+                            "nome": {"value": "Nome antigo"},
+                            "en": {"value": "Old bird"},
+                        }
+                    ]
+                }
+            }
         if url == w.SPARQL_URL:
             self.chamadas.append("sparql")
             return {
@@ -64,11 +78,28 @@ class ClienteFalso:
                 }
             }
         lingua = url.split("//")[1].split(".")[0]
+        if params.get("prop") == "pageprops":
+            self.chamadas.append(f"titulo:{lingua}")
+            if self.redireciona and lingua == "en" and "Sem artigo" in params["titles"]:
+                return {
+                    "query": {
+                        "redirects": [{"from": "Sem artigo", "to": "Old bird"}],
+                        "pages": [{"title": "Old bird", "pageprops": {"wikibase_item": "Q8"}}],
+                    }
+                }
+            return {
+                "query": {
+                    "pages": [{"title": t, "missing": True} for t in params["titles"].split("|")]
+                }
+            }
         if "titles" in params:
             self.chamadas.append(f"info:{lingua}")
-            titulo = params["titles"]
             revid = self.revid_en if lingua == "en" else 73521977
-            return {"query": {"pages": [{"title": titulo, "pageid": 10, "lastrevid": revid}]}}
+            paginas = [
+                {"title": t, "pageid": 10 + i, "lastrevid": revid}
+                for i, t in enumerate(params["titles"].split("|"))
+            ]
+            return {"query": {"pages": paginas}}
         self.chamadas.append(f"artigo:{lingua}")
         if self.falhar_artigo:
             raise requests.ConnectionError("sem rota")
@@ -145,3 +176,15 @@ def test_falha_de_rede_nao_grava_o_item(db, settings):
     assert len(r.erros) == 1 and "Q202804" in r.erros[0]
     assert db.raw_wikipedia.find_one({"_id": "wikidata:Q202804"}) is None
     assert db.raw_wikipedia.find_one({"_id": "wikidata:Q7"}) is not None
+
+
+def test_reserva_pelo_nome_cientifico(db, settings):
+    cliente = ClienteFalso(redireciona=True)
+    [r] = w.ingerir(db, settings=settings, cliente=cliente)
+    assert r.inseridos == 3 and "sparql:itens" in cliente.chamadas
+    dados = db.raw_wikipedia.find_one({"_id": "wikidata:Q8"})["dados"]
+    assert dados["nomes"] == ["Nome antigo", "Sem artigo"]
+    assert dados["redirecionamento"] == {"en": "Sem artigo"}
+    assert dados["artigos"]["en"]["titulo"] == "Great kiskadee"  # o falso devolve sempre o mesmo
+    cobertura = (settings.REPORTS_DIR / "wikipedia" / "cobertura.tsv").read_text("utf-8")
+    assert "en pelo título Sem artigo" in cobertura

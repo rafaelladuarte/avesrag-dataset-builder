@@ -10,7 +10,7 @@
 # subseção sem título conhecido herda o grupo da seção de cima ("Breeding" debaixo de
 # "Behaviour and ecology" já tem título próprio; "Courtship" debaixo dela herdaria
 # `comportamento`).
-versao: "1.0"
+versao: "1.1" # 1.1 (30/11): títulos da primeira coleta (reports/wikipedia/titulos_outros.tsv)
 
 grupos:
   descricao:
@@ -21,6 +21,8 @@ grupos:
     - Morphology
     - Similar species
     - Field identification
+    - Measurements
+    - Description and ecology
   comportamento:
     - Behaviour
     - Behavior
@@ -45,6 +47,22 @@ grupos:
     - Song
     - Movements
     - Migration
+    - Call
+    - Biology
+    - Behavior and diet
+    - Diet and behaviour
+    - Dietary habits
+    - Food
+    - Food and feeding habits
+    - Food and foraging
+    - Flight
+    - Habits
+    - Hunting
+    - Predation
+    - Predators
+    - Interspecies relations
+    - Migration and movements
+    - Movement and breeding
   habitat:
     - Habitat
     - Distribution
@@ -52,6 +70,13 @@ grupos:
     - Habitat and distribution
     - Range
     - Range and habitat
+    - Distribution and ecology
+    - Distribution and habit
+    - Distribution and migration
+    - Habitat and range
+    - Habitat and food
+    - Habitat and breeding
+    - Range, ecology and status
   taxonomia:
     - Taxonomy
     - Taxonomy and systematics
@@ -59,12 +84,33 @@ grupos:
     - Etymology
     - Subspecies
     - Taxonomy and etymology
+    - Taxomomy and systematics # com o erro de digitação do artigo
+    - Taxonomy and name
+    - Taxonomy and evolution
+    - Etymology, taxonomy, and systematics
+    - Names
+    - Names and etymology
+    - Naming
+    - Local Names
+    - Phylogenetics
+    - Fossil record
+    - Fossil record and evolution
+    - Subspecies and distribution
   conservacao:
     - Status
     - Conservation
     - Conservation status
     - Status and conservation
     - Threats
+    - Conservation and threats
+    - Conservation status and threats
+    - Current status
+    - Population decline
+    - Population recovery
+    - Recovery efforts
+    - Reintroductions
+    - Threats and survival
+    - Legal protections
 
 # Seções que ficam só no raw_wikipedia: listas de citações e links, que não descrevem a ave.
 nao_traduzir:
@@ -80,3 +126,62 @@ nao_traduzir:
   - Gallery
   - Notes and references
   - Cited texts
+  - Cited books
+
+# Etapa `traduzir` (prompt b05_traducao). Um artigo é dividido em partes de até
+# `caracteres_por_parte` (uma seção maior é cortada nos parágrafos); cada parte é um pedido.
+# A tradução de um trecho com pelo menos `caracteres_para_conferir` caracteres precisa ter
+# entre `razao_minima` e `razao_maxima` vezes o tamanho do original (o português costuma
+# sair de 1,1 a 1,2 vez maior); fora disso, conta como trecho cortado ou inventado.
+traducao:
+  caracteres_por_parte: 8000
+  caracteres_para_conferir: 200
+  razao_minima: 0.6
+  razao_maxima: 1.8
+
+# Glossário da tradução: o termo de plumagem em inglês e a palavra em português que o
+# `vocabulario.yaml` reconhece, para o b01 mapear certo depois. Com `atributo`, um teste
+# confere que o vocabulário normaliza a palavra (`parte` = cores_por_parte); sem ele, o
+# termo não tem valor no vocabulário e só padroniza a tradução.
+glossario:
+  - { en: rufous, pt: ferrugíneo, atributo: cores }
+  - { en: buff, pt: bege, atributo: cores }
+  - { en: chestnut, pt: castanho, atributo: cores }
+  - { en: cinnamon, pt: canela, atributo: cores }
+  - { en: tawny, pt: acastanhado, atributo: cores }
+  - { en: olive, pt: oliváceo, atributo: cores }
+  - { en: slaty, pt: cinza-ardósia, atributo: cores }
+  - { en: sooty, pt: fuliginoso, atributo: cores }
+  - { en: supercilium, pt: supercílio, atributo: marcas }
+  - { en: eyebrow, pt: sobrancelha, atributo: marcas }
+  - { en: eye-ring, pt: anel ocular, atributo: marcas }
+  - { en: eyestripe, pt: faixa no olho, atributo: marcas }
+  - { en: mask, pt: máscara, atributo: marcas }
+  - { en: crest, pt: crista, atributo: marcas }
+  - { en: collar, pt: colar, atributo: marcas }
+  - { en: wing bar, pt: faixa na asa, atributo: marcas }
+  - { en: streaked, pt: estriado, atributo: marcas }
+  - { en: barred, pt: barrado, atributo: marcas }
+  - { en: spotted, pt: pintado, atributo: marcas }
+  - { en: forked tail, pt: cauda bifurcada }
+  - { en: crown, pt: coroa, atributo: parte }
+  - { en: nape, pt: nuca, atributo: parte }
+  - { en: mantle, pt: manto, atributo: parte }
+  - { en: back, pt: dorso, atributo: parte }
+  - { en: throat, pt: garganta, atributo: parte }
+  - { en: breast, pt: peito, atributo: parte }
+  - { en: belly, pt: barriga, atributo: parte }
+  - { en: coverts, pt: coberteiras, atributo: parte }
+  - { en: rectrices, pt: retrizes, atributo: parte }
+  - { en: bill, pt: bico, atributo: parte }
+  - { en: legs, pt: pernas, atributo: parte }
+  - { en: iris, pt: íris, atributo: parte }
+  - { en: upperparts, pt: partes superiores }
+  - { en: underparts, pt: partes inferiores }
+  - { en: flanks, pt: flancos }
+  - { en: rump, pt: uropígio }
+  - { en: vent, pt: região sob a cauda }
+  - { en: lores, pt: loros }
+  - { en: primaries, pt: rêmiges primárias }
+  - { en: juvenile, pt: jovem }
+  - { en: immature, pt: imaturo }

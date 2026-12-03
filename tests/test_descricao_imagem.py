@@ -55,8 +55,9 @@ def _r(**campos):
 
 class TestPedido:
     def test_prompt_do_repositorio(self, prompt):
-        assert prompt.imagem and prompt.campos == [] and prompt.detalhe_imagem == "low"
-        assert prompt.modelo == "gpt-4o-mini" and prompt.vocabulario == []
+        assert prompt.imagem and prompt.campos == [] and prompt.detalhe_imagem == "high"
+        assert prompt.modelo == "gpt-6-luna" and prompt.vocabulario == []
+        assert prompt.temperatura is None
 
     def test_sem_vocabulario_no_system_nem_no_schema(self, prompt, voc, settings):
         t = montar_tarefa(_especie(), prompt, voc, settings)
@@ -66,7 +67,7 @@ class TestPedido:
     def test_tarefa_leva_a_imagem(self, prompt, voc, settings):
         t = montar_tarefa(_especie(), prompt, voc, settings)
         assert t.doc_id == "sp_pitangus_sulphuratus:b04_descricao_imagem:birdalbum"
-        assert t.pedido.imagens == (URL,) and t.pedido.detalhe_imagem == "low"
+        assert t.pedido.imagens == (URL,) and t.pedido.detalhe_imagem == "high"
         assert t.pedido.schema["name"] == "B04DescricaoImagem"
         assert t.pedido.id.startswith("sp_pitangus_sulphuratus:b04_descricao_imagem:")
 
@@ -74,15 +75,15 @@ class TestPedido:
         h = montar_tarefa(_especie(), prompt, voc, settings).input_hash
         assert montar_tarefa(_especie(), prompt, voc, settings).input_hash == h
         assert montar_tarefa(_especie(URL + "?v=2"), prompt, voc, settings).input_hash != h
-        alto = prompt.model_copy(update={"detalhe_imagem": "high"})
+        alto = prompt.model_copy(update={"detalhe_imagem": "low"})
         assert montar_tarefa(_especie(), alto, voc, settings).input_hash != h
 
     def test_corpo_multimodal(self, prompt, voc, settings):
         body = corpo(montar_tarefa(_especie(), prompt, voc, settings).pedido)
         conteudo = body["messages"][1]["content"]
         assert conteudo[0]["type"] == "text"
-        assert conteudo[1] == {"type": "image_url", "image_url": {"url": URL, "detail": "low"}}
-        assert body["temperature"] == 0
+        assert conteudo[1] == {"type": "image_url", "image_url": {"url": URL, "detail": "high"}}
+        assert "temperature" not in body
 
     def test_corpo_sem_imagem_continua_texto_puro(self):
         p = Pedido(id="a", modelo="m", system="s", entrada="texto", schema={"name": "X"})
@@ -106,7 +107,7 @@ class TestInterpretar:
             (Resposta(id="x", erro="recusa: não"), "erro_api"),
             (Resposta(id="x", conteudo="{nao e json"), "invalido"),
             (_r(descricao="curta"), "invalido"),
-            (_r(descricao="x" * 351), "invalido"),
+            (_r(descricao="x" * 501), "invalido"),
             (_r(descricao=FRASE + "\nOutra."), "invalido"),
             (_r(nome="a"), "invalido"),
             (_r(marcas=["capuz"]), "invalido"),
@@ -127,9 +128,9 @@ class TestInterpretar:
             "referencia": "foto",
             "credito": "Bird stickers",
             "licenca": "CC BY 4.0",
-            "detalhe": "low",
+            "detalhe": "high",
         }
         assert d["descricao"] == FRASE and "marcas" not in d
-        assert (d["versao"], d["modelo"], d["tokens_entrada"]) == ("1.2", "gpt-4o-mini", 2900)
+        assert (d["versao"], d["modelo"], d["tokens_entrada"]) == ("1.3", "gpt-6-luna", 2900)
         falhou = documento(tarefa, None, "invalido: x", (0, 0), em)
         assert falhou["status"] == "erro" and falhou["descricao"] is None

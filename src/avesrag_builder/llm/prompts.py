@@ -26,6 +26,10 @@ CAMPOS_WIKIAVES = ("caracteristicas", "alimentacao", "habitos", "reproducao")
 PROMPTS_DO_BUILDER = ("b01_aparencia", "b02_comportamento", "b03_textos_busca")
 # Fora do `extract`: a descrição visual pela ilustração (`descrever-imagem`).
 PROMPT_DESCRICAO_IMAGEM = "b04_descricao_imagem"
+# Fora do `extract`: a tradução dos artigos da Wikipedia (`traduzir`), com o artigo inteiro
+# (as seções a traduzir) num campo só e o glossário de config/wikipedia.yaml no system.
+PROMPT_TRADUCAO = "b05_traducao"
+CAMPOS_WIKIPEDIA = ("artigo",)
 DETALHES_IMAGEM = ("low", "high", "auto")
 
 
@@ -49,6 +53,7 @@ class Prompt(BaseModel):
     campos: list[str] = Field(default_factory=list)
     imagem: bool = False  # o pedido leva uma imagem (Pedido.imagens)
     detalhe_imagem: str | None = None  # "low", "high" ou "auto"; só com imagem
+    glossario: bool = False  # o system recebe o glossário em {glossario} (b05)
     system: str
     entrada: str
 
@@ -56,10 +61,13 @@ class Prompt(BaseModel):
     def schema_nome(self) -> str:
         return self.schema_
 
-    def render_system(self, vocabulario: Vocabulario) -> str:
-        if not self.vocabulario:
-            return self.system.strip()
-        return self.system.format(vocabulario=vocabulario.para_prompt(self.vocabulario)).strip()
+    def render_system(self, vocabulario: Vocabulario, glossario: str = "") -> str:
+        valores: dict[str, str] = {}
+        if self.vocabulario:
+            valores["vocabulario"] = vocabulario.para_prompt(self.vocabulario)
+        if self.glossario:
+            valores["glossario"] = glossario
+        return (self.system.format(**valores) if valores else self.system).strip()
 
     def render_entrada(self, textos: dict[str, str]) -> str:
         return self.entrada.format(**{c: textos.get(c, "") for c in self.campos}).strip()
@@ -81,12 +89,15 @@ def _erros_de_conteudo(p: Prompt, vocabulario: Vocabulario, schemas: set[str]) -
         if nome not in conhecidos:
             erros.append(f"vocabulario: atributo {nome!r} não existe no vocabulario.yaml")
     for campo in p.campos:
-        if campo not in CAMPOS_WIKIAVES:
+        if campo not in (*CAMPOS_WIKIAVES, *CAMPOS_WIKIPEDIA):
             erros.append(
-                f"campos: {campo!r} não é um texto do WikiAves ({', '.join(CAMPOS_WIKIAVES)})"
+                f"campos: {campo!r} não é um texto do WikiAves ({', '.join(CAMPOS_WIKIAVES)}) "
+                f"nem da Wikipedia ({', '.join(CAMPOS_WIKIPEDIA)})"
             )
     no_system = _placeholders(p.system)
     esperado = {"vocabulario"} if p.vocabulario else set()
+    if p.glossario:
+        esperado.add("glossario")
     if no_system != esperado:
         erros.append(f"system: placeholders {sorted(no_system)}, esperado {sorted(esperado)}")
     na_entrada = _placeholders(p.entrada)

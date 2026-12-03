@@ -3,23 +3,26 @@
 # só para avaliação; nada entra na ficha, na busca nem no embedding.
 # A imagem é gerada por IA (Bird Album, CC BY 4.0) e vai no pedido como `image_url`.
 id: b04_descricao_imagem
-versao: "1.2" # 1.1 tirou o porte (a imagem não tem escala); 1.2 tirou o vocabulário e a
-# lista de marcas, para não induzir o que procurar: só o que o modelo vê
-# gpt-4o-mini pela API de batch (metade do preço; até 24 h de espera). Ele cobra a imagem
-# como ~2.800 tokens de entrada mesmo em `low`, o que ainda dá centavos para as 433.
-modelo: gpt-4o-mini
-temperatura: 0
+versao: "1.3" # 1.1 tirou o porte (a imagem não tem escala); 1.2 tirou o vocabulário e a
+# lista de marcas, para não induzir o que procurar: só o que o modelo vê; 1.3 (02/12) trocou o
+# gpt-4o-mini `low` pelo gpt-6-luna `high` (piloto nas 30 aves da revisão: ~9 de 10 erros de
+# cor por parte corrigidos, a ~1.000 tokens por imagem, contra ~2.800 do mini em `low`) e
+# passou a pedir a forma do bico, o formato da cauda e a cor dos olhos e das pernas, que a
+# revisão apontou como o que mais faltava.
+modelo: gpt-6-luna
+temperatura: null # o gpt-6-luna recusa o parâmetro
 schema: B04DescricaoImagem
 vocabulario: []
 campos: []
 imagem: true
-detalhe_imagem: low # subir para high se a amostra mostrar perda de detalhe
+detalhe_imagem: high
 
 system: |
   Você é um ornitólogo especialista. Analise a imagem da ave e devolva uma
   descrição visual curta e objetiva, em português, numa única frase, seguindo
-  esta ordem: cor da barriga e do peito, dorso e asas, garganta, cabeça e bico;
-  depois, as marcas ou desenhos da plumagem que se destacam, se houver.
+  esta ordem: cor da barriga e do peito, dorso e asas, garganta, cabeça, e a cor e
+  a forma do bico; depois, o formato da cauda e a cor dos olhos e das pernas, se
+  aparecerem; por fim, as marcas ou desenhos da plumagem que se destacam, se houver.
 
   Regras:
   - Descreva só o que se vê na imagem. Se uma parte não aparece, não a cite.

@@ -25,12 +25,35 @@ def normalizar_titulo(titulo: str) -> str:
     return " ".join(titulo.split()).casefold()
 
 
-class RegrasWikipediaArquivo(BaseModel):
+class _Base(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+
+class ParametrosTraducao(_Base):
+    caracteres_por_parte: int = Field(ge=1000)
+    caracteres_para_conferir: int = Field(ge=1)
+    razao_minima: float = Field(gt=0)
+    razao_maxima: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _faixa(self) -> ParametrosTraducao:
+        if self.razao_minima >= self.razao_maxima:
+            raise ValueError("razao_minima precisa ser menor que razao_maxima")
+        return self
+
+
+class TermoGlossario(_Base):
+    en: str = Field(min_length=1)
+    pt: str = Field(min_length=1)
+    atributo: str | None = None  # atributo do vocabulário ou "parte" (cores_por_parte)
+
+
+class RegrasWikipediaArquivo(_Base):
     versao: str = Field(min_length=1)
     grupos: dict[str, list[str]] = Field(min_length=1)
     nao_traduzir: list[str] = Field(default_factory=list)
+    traducao: ParametrosTraducao
+    glossario: list[TermoGlossario] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _titulos_sem_repeticao(self) -> RegrasWikipediaArquivo:
@@ -46,6 +69,9 @@ class RegrasWikipediaArquivo(BaseModel):
                 if chave in vistos:
                     raise ValueError(f"título '{titulo}' em {vistos[chave]} e em {grupo}")
                 vistos[chave] = grupo
+        termos = [normalizar_titulo(t.en) for t in self.glossario]
+        if repetidos := sorted({t for t in termos if termos.count(t) > 1}):
+            raise ValueError(f"glossario: termo repetido: {', '.join(repetidos)}")
         return self
 
 
@@ -61,6 +87,14 @@ class RegrasWikipedia:
     @property
     def versao(self) -> str:
         return self.arquivo.versao
+
+    @property
+    def traducao(self) -> ParametrosTraducao:
+        return self.arquivo.traducao
+
+    def glossario_para_prompt(self) -> str:
+        """Uma linha por termo, "inglês -> português", para o system do b05."""
+        return "\n".join(f"- {t.en} -> {t.pt}" for t in self.arquivo.glossario)
 
     def grupo_do_titulo(self, titulo: str | None) -> str | None:
         """O grupo de um título; None quando ele não está no arquivo."""

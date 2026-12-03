@@ -80,7 +80,7 @@ Os passos 3 a 5 também rodam juntos com `poetry run avesrag-builder run --pilot
 | `resolve` | ~2 s | — |
 | `ingest commons --piloto` | ~1 min | — |
 | `ingest inaturalist --piloto` | ~36 min (3 chamadas por espécie, 1 por segundo) | — |
-| `ingest wikipedia --piloto` | ~15 min (um artigo por chamada, 1 por segundo; segundos quando nada mudou) | — |
+| `ingest wikipedia --piloto` | ~85 min na primeira vez (821 artigos; a Wikipedia limita o User-Agent genérico a ~11 chamadas por minuto); depois só os artigos editados | — |
 | `extract --piloto` | **até 24 h** de espera do lote (9 h 40 min no desenvolvimento) | ~US$ 0,30 |
 | `ingest gbif_ebird` | ~20 s (2,5 milhões de linhas) | — |
 | `ocorrencia --piloto` | ~20 s | — |
@@ -202,7 +202,17 @@ poetry run avesrag-builder ingest texto_manual          # segundos: divide e gra
 **Wikipedia, depois do `resolve` (opcional; `planos/plano_wikipedia.md`, B15):** os artigos da Wikipedia em inglês e em português de cada espécie, achados pelo nome científico no Wikidata e lidos em texto puro pela API do MediaWiki, sem scraping. Um documento por item do Wikidata em `raw_wikipedia`, com o texto como veio, o texto dividido pelos títulos (`secoes`), a revisão (`revid`) e a licença. O artigo com a mesma revisão da última coleta é reaproveitado, então rodar de novo sem edição na Wikipedia só confere as revisões; `--refazer` baixa tudo. O relatório vai para `reports/wikipedia/`: `cobertura.tsv` (uma linha por espécie: os itens, os artigos e o tamanho da seção de descrição) e `titulos_outros.tsv` (os títulos de seção que não estão em `config/wikipedia.yaml`). Por enquanto nenhuma etapa lê o `raw_wikipedia`: a tradução e o uso na ficha vêm depois do piloto do plano.
 
 ```bash
-poetry run avesrag-builder ingest wikipedia --piloto    # ~15 min: artigos en e pt de cada espécie
+poetry run avesrag-builder ingest wikipedia --piloto    # ~85 min na primeira vez: artigos en e pt de cada espécie
+```
+
+Quando o nome científico do eBird ou do WikiAves é de um gênero novo (`Stilpnia cayana`), o item do Wikidata com esse nome costuma não ter artigo, e o artigo fica no item do nome antigo. Para as espécies sem artigo numa língua, a ingestão procura o nome científico como título na Wikipedia, que redireciona para o artigo, e grava o item desse artigo com o nome buscado em `nomes` e em `redirecionamento`. Na coleta de 30/11, isso levou as espécies com artigo em inglês de 423 para as 433.
+
+**Tradução do inglês (`traduzir`, depois do `ingest wikipedia`):** traduz para o português todas as seções de texto dos artigos em inglês, menos as de citações e links (`nao_traduzir` em `config/wikipedia.yaml`), com o prompt `b05_traducao` (`gpt-4o-mini`, pela API de batch) e o glossário de plumagem do mesmo YAML, cujos termos caem no `vocabulario.yaml`. O artigo é dividido em partes de até 8.000 caracteres, e cada parte vira um documento em `wikipedia_traducoes` (`_id` = `wikidata:<QID>:en:<parte>`). Uma tradução com trecho faltando, ou com um trecho longo muito mais curto ou muito mais longo que o original, é refeita uma vez e depois fica com erro. Como no `descrever-imagem`, o cache é o `input_hash` mais a versão do prompt, e o lote fica em `llm_batches` com `etapa: traduzir`. Relatórios em `reports/wikipedia/`: `traducao.tsv` (uma linha por parte) e `traducao_descricao.tsv` (o original e a tradução das seções de descrição, lado a lado, para a revisão). Nenhuma etapa lê a tradução ainda.
+
+```bash
+poetry run avesrag-builder traduzir --sincrono --qid Q202804   # um artigo, chamada direta (para conferir)
+poetry run avesrag-builder traduzir --piloto                   # todos os artigos do piloto, pela API de batch (até 24 h)
+poetry run avesrag-builder traduzir --piloto --sem-esperar     # envia ou coleta o lote e sai
 ```
 
 O `inaturalist` pula as espécies já gravadas, e uma execução interrompida retoma de onde parou; `--refazer` baixa tudo de novo. As fotos seguem a ordem dos votos, mas quase todas as observações têm 0 votos, e no empate a ordem é a da API, que pode mudar com o tempo: no piloto, um `--refazer` uma hora depois da coleta trocou as fotos de 56 de 432 espécies.

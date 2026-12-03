@@ -110,7 +110,8 @@ def ler_sitelinks(bindings: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any
     for b in bindings:
         qid = _qid(b["item"]["value"])
         item = itens.setdefault(qid, {"qid": qid, "nomes": set(), "titulos": {}})
-        item["nomes"].add(b["nome"]["value"])
+        if "nome" in b:
+            item["nomes"].add(b["nome"]["value"])
         if "rank" in b:
             ranks.setdefault(qid, set()).add(_qid(b["rank"]["value"]))
         for lg in LINGUAS:
@@ -121,6 +122,102 @@ def ler_sitelinks(bindings: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any
         for qid, i in sorted(itens.items())
         if qid not in ranks or RANK_ESPECIE in ranks[qid]
     }
+
+
+# ---------------------------------------------------------------------------
+# Reserva: o nome científico como título na Wikipedia
+# ---------------------------------------------------------------------------
+#
+# Quando o gênero muda (Tangara cayana -> Stilpnia cayana), o Wikidata ganha um item novo
+# com o nome novo e sem artigo, e o artigo fica ligado ao item do nome antigo. A Wikipedia
+# quase sempre tem um redirecionamento do nome científico novo para o artigo, e a página
+# diz o item dela no Wikidata (`wikibase_item`). Medido em 30/11: 9 das 10 espécies sem
+# artigo `en` pelo P225 acharam o artigo assim.
+
+
+def baixar_paginas_por_nome(cliente: ClienteJson, lingua: str, nomes: list[str]) -> dict[str, Any]:
+    return cliente.get(
+        api_url(lingua),
+        {
+            "action": "query",
+            "titles": "|".join(nomes),
+            "redirects": 1,
+            "prop": "pageprops",
+            "ppprop": "wikibase_item",
+            "format": "json",
+            "formatversion": 2,
+        },
+    )
+
+
+def ler_paginas_por_nome(resposta: dict[str, Any], pedidos: Iterable[str]) -> dict[str, str]:
+    """nome pedido -> Q-id do artigo a que ele leva (direto ou por redirecionamento)."""
+    query = resposta.get("query", {})
+    normalizado = {n["from"]: n["to"] for n in query.get("normalized", [])}
+    redirecionado = {r["from"]: r["to"] for r in query.get("redirects", [])}
+    paginas = {p["title"]: p for p in query.get("pages", []) if not p.get("missing")}
+    out = {}
+    for pedido in pedidos:
+        titulo = normalizado.get(pedido, pedido)
+        pagina = paginas.get(redirecionado.get(titulo, titulo))
+        qid = ((pagina or {}).get("pageprops") or {}).get("wikibase_item")
+        if qid:
+            out[pedido] = qid
+    return out
+
+
+def consulta_itens(qids: list[str]) -> str:
+    valores = " ".join(f"wd:{q}" for q in qids)
+    sitelinks = " ".join(
+        f"OPTIONAL {{ ?a_{lg} schema:about ?item ; "
+        f"schema:isPartOf <https://{lg}.wikipedia.org/> ; schema:name ?{lg} . }}"
+        for lg in LINGUAS
+    )
+    variaveis = " ".join(f"?{lg}" for lg in LINGUAS)
+    return (
+        f"SELECT ?item ?nome ?rank {variaveis} WHERE {{ VALUES ?item {{ {valores} }} "
+        f"OPTIONAL {{ ?item wdt:P225 ?nome . }} OPTIONAL {{ ?item wdt:P105 ?rank . }} "
+        f"{sitelinks} }}"
+    )
+
+
+def nomes_sem_artigo(
+    especies: list[EspecieEscopo], itens: dict[str, dict[str, Any]], lingua: str
+) -> list[str]:
+    """Os nomes das espécies sem nenhum item com artigo na língua."""
+    por_nome: dict[str, list[str]] = {}
+    for qid, item in itens.items():
+        for nome in item["nomes"]:
+            por_nome.setdefault(nome, []).append(qid)
+    return sorted(
+        {
+            n
+            for e in especies
+            if not any(
+                itens[q]["titulos"].get(lingua) for m in e.nomes for q in por_nome.get(m, [])
+            )
+            for n in e.nomes
+        }
+    )
+
+
+def juntar_reserva(
+    itens: dict[str, dict[str, Any]],
+    achados: dict[str, dict[str, str]],
+    novos: dict[str, dict[str, Any]],
+) -> None:
+    """Junta aos itens os achados pelo título (língua -> nome -> Q-id), com os dados de cada
+    Q-id no Wikidata (`novos`, já sem os que não são espécie). O nome buscado entra em
+    `nomes`, para a espécie casar com o item, e fica em `redirecionamento` por língua."""
+    for lingua, por_nome in sorted(achados.items()):
+        for nome, qid in sorted(por_nome.items()):
+            if qid not in novos:
+                continue
+            item = itens.setdefault(qid, {"qid": qid, "nomes": [], "titulos": {}})
+            item["nomes"] = sorted({*item["nomes"], *novos[qid]["nomes"], nome})
+            for lg, titulo in novos[qid]["titulos"].items():
+                item["titulos"].setdefault(lg, titulo)
+            item.setdefault("redirecionamento", {})[lingua] = nome
 
 
 # ---------------------------------------------------------------------------
@@ -280,13 +377,41 @@ class _Coleta:
 
 
 def montar_dados(item: dict[str, Any], artigos: dict[str, Any]) -> dict[str, Any]:
-    return {
+    dados = {
         "qid": item["qid"],
         "nomes": item["nomes"],
         "licenca": LICENCA,
         "licenca_url": LICENCA_URL,
         "artigos": {lg: artigos.get(lg) for lg in LINGUAS},
     }
+    if item.get("redirecionamento"):
+        # O item veio pelo título (nome científico -> artigo), não pelo P225: ver a reserva.
+        dados["redirecionamento"] = item["redirecionamento"]
+    return dados
+
+
+def completar_pela_wikipedia(
+    cliente: ClienteJson, especies: list[EspecieEscopo], itens: dict[str, dict[str, Any]]
+) -> None:
+    """A reserva: para as espécies sem artigo numa língua, o nome científico como título."""
+    achados: dict[str, dict[str, str]] = {}
+    for lg in LINGUAS:
+        faltam = nomes_sem_artigo(especies, itens, lg)
+        achados[lg] = {}
+        for bloco in _blocos(faltam, BLOCO_TITULOS):
+            achados[lg] |= ler_paginas_por_nome(baixar_paginas_por_nome(cliente, lg, bloco), bloco)
+        log.info(
+            "Wikipedia %s: %d nomes sem artigo pelo P225, %d achados pelo título",
+            lg,
+            len(faltam),
+            len(achados[lg]),
+        )
+    qids = sorted({q for por_nome in achados.values() for q in por_nome.values()})
+    novos: dict[str, dict[str, Any]] = {}
+    for bloco in _blocos(qids, BLOCO_NOMES):
+        resposta = cliente.get(SPARQL_URL, {"query": consulta_itens(bloco), "format": "json"})
+        novos |= ler_sitelinks(resposta["results"]["bindings"])
+    juntar_reserva(itens, achados, novos)
 
 
 def ingerir(
@@ -308,6 +433,7 @@ def ingerir(
     for bloco in _blocos(nomes, BLOCO_NOMES):
         bindings += baixar_sitelinks(cliente, bloco)
     itens = ler_sitelinks(bindings)
+    completar_pela_wikipedia(cliente, especies, itens)
 
     coleta = _Coleta(db, cliente, refazer)
     log.info("Wikipedia: revisão atual dos artigos de %d itens…", len(itens))
@@ -384,11 +510,12 @@ COLUNAS = [
 
 def _artigo_da_especie(
     qids: list[str], gravados: dict[str, dict[str, Any]], lingua: str
-) -> dict[str, Any] | None:
+) -> tuple[str | None, dict[str, Any] | None]:
+    """O primeiro item da espécie com artigo na língua, e o artigo."""
     for qid in qids:
         if artigo := gravados[qid]["artigos"].get(lingua):
-            return artigo
-    return None
+            return qid, artigo
+    return None, None
 
 
 def relatorio_cobertura(
@@ -411,8 +538,8 @@ def relatorio_cobertura(
     linhas = []
     for e in especies:
         qids = qids_por_especie[e.species_id]
-        en = _artigo_da_especie(qids, gravados, "en")
-        pt = _artigo_da_especie(qids, gravados, "pt")
+        qid_en, en = _artigo_da_especie(qids, gravados, "en")
+        _, pt = _artigo_da_especie(qids, gravados, "pt")
         avisos = []
         if not qids:
             avisos.append("sem item no Wikidata")
@@ -424,6 +551,8 @@ def relatorio_cobertura(
             avisos.append(f"item de mais de uma espécie: {','.join(compartilhados)}")
         if en and en.get("redirecionado_de"):
             avisos.append(f"en redirecionado de {en['redirecionado_de']}")
+        if qid_en and (nome := (gravados[qid_en].get("redirecionamento") or {}).get("en")):
+            avisos.append(f"en pelo título {nome} (item de outro nome)")
 
         descricao, outros = 0, []
         if en:

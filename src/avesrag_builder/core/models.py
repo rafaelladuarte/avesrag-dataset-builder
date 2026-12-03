@@ -195,7 +195,7 @@ class Extraction(MongoModel):
 
 LoteStatus = Literal["enviado", "coletado", "falhou"]
 # Etapa dona do lote: o `extract` só coleta os dele (lotes antigos não têm o campo).
-LoteEtapa = Literal["extract", "descrever-imagem"]
+LoteEtapa = Literal["extract", "descrever-imagem", "traduzir"]
 
 
 class LoteLLM(MongoModel):

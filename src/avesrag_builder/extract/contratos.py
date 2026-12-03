@@ -21,7 +21,7 @@ DOMINIOS_B03 = ("aparencia", "comportamento_ambiente", "voz_habitos")
 # O prompt pede até ~600 caracteres; a validação tolera um pouco mais.
 LIMITE_TEXTO_B03 = 700
 # Descrição visual pela ilustração (b04): uma frase curta.
-LIMITES_DESCRICAO_B04 = (20, 350)
+LIMITES_DESCRICAO_B04 = (20, 500)
 # Palavras-chave de JSON Schema que o modo estrito não aceita ou que não interessam
 # ao modelo (a validação Pydantic cuida delas depois).
 _CHAVES_FORA_DO_ESTRITO = {"default", "minLength", "maxLength", "minItems", "maxItems", "title"}
@@ -120,6 +120,24 @@ class B04DescricaoImagem(_Base):
         return self
 
 
+class TrechoTraduzido(_Base):
+    """A tradução de um trecho do artigo, com o mesmo `id` do trecho de entrada."""
+
+    id: str
+    titulo_pt: str | None  # o título da seção traduzido; null na introdução e na continuação
+    texto_pt: str
+
+
+class B05Traducao(_Base):
+    """A tradução de uma parte de um artigo da Wikipedia: um item por trecho de entrada.
+
+    O contrato só confere a forma; os ids e o tamanho de cada trecho, que dependem da
+    entrada, são conferidos pela etapa `traduzir`.
+    """
+
+    secoes: list[TrechoTraduzido] = Field(min_length=1)
+
+
 # Nome do schema no YAML do prompt -> construtor do contrato (atributos do prompt, vocabulário).
 CONSTRUTORES: dict[str, Callable[[list[str], Vocabulario], type[BaseModel]]] = {
     "B01Aparencia": lambda attrs, voc: contrato_atributos("B01Aparencia", attrs, voc, True),
@@ -128,6 +146,7 @@ CONSTRUTORES: dict[str, Callable[[list[str], Vocabulario], type[BaseModel]]] = {
     ),
     "B03TextosBusca": lambda attrs, voc: B03TextosBusca,
     "B04DescricaoImagem": lambda attrs, voc: B04DescricaoImagem,
+    "B05Traducao": lambda attrs, voc: B05Traducao,
 }
 SCHEMAS = set(CONSTRUTORES)
 

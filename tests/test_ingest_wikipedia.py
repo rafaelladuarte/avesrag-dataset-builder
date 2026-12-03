@@ -30,6 +30,14 @@ TEXTO = (
 )
 
 
+TRADUCAO = {
+    "caracteres_por_parte": 8000,
+    "caracteres_para_conferir": 200,
+    "razao_minima": 0.6,
+    "razao_maxima": 1.8,
+}
+
+
 def binding(qid, nome, en=None, pt=None, rank="Q7432"):
     b = {
         "item": {"value": f"http://www.wikidata.org/entity/{qid}"},
@@ -181,18 +189,65 @@ class TestRegras:
     def test_titulo_repetido_entre_grupos(self):
         with pytest.raises(ValueError, match="(?i)description.*em a e em nao_traduzir"):
             RegrasWikipediaArquivo.model_validate(
-                {"versao": "1", "grupos": {"a": ["Description"]}, "nao_traduzir": ["description"]}
+                {
+                    "versao": "1",
+                    "grupos": {"a": ["Description"]},
+                    "nao_traduzir": ["description"],
+                    "traducao": TRADUCAO,
+                }
             )
 
     def test_grupo_reservado(self):
         with pytest.raises(ValueError, match="reservado"):
-            RegrasWikipediaArquivo.model_validate({"versao": "1", "grupos": {"outros": ["X"]}})
+            RegrasWikipediaArquivo.model_validate(
+                {"versao": "1", "grupos": {"outros": ["X"]}, "traducao": TRADUCAO}
+            )
 
     def test_arquivo_invalido_indica_o_caminho(self, tmp_path):
         caminho = tmp_path / "wikipedia.yaml"
         caminho.write_text("versao: '1'\ngrupos: {}\nextra: 1\n", encoding="utf-8")
         with pytest.raises(VocabularioInvalido):
             carregar_regras_wikipedia(caminho)
+
+    def test_glossario_repetido(self):
+        with pytest.raises(ValueError, match="repetido: rufous"):
+            RegrasWikipediaArquivo.model_validate(
+                {
+                    "versao": "1",
+                    "grupos": {"a": ["X"]},
+                    "traducao": TRADUCAO,
+                    "glossario": [{"en": "rufous", "pt": "a"}, {"en": "Rufous", "pt": "b"}],
+                }
+            )
+
+    def test_razoes_invertidas(self):
+        with pytest.raises(ValueError, match="razao_minima"):
+            RegrasWikipediaArquivo.model_validate(
+                {
+                    "versao": "1",
+                    "grupos": {"a": ["X"]},
+                    "traducao": {**TRADUCAO, "razao_minima": 2.0},
+                }
+            )
+
+    def test_glossario_cai_no_vocabulario(self):
+        """Cada termo com `atributo` é reconhecido pelo vocabulário (o b01 mapeia certo)."""
+        from avesrag_builder.core.vocabulario import vocabulario_padrao
+
+        voc = vocabulario_padrao()
+        regras = regras_wikipedia_padrao()
+        sem_valor = []
+        for termo in regras.arquivo.glossario:
+            if termo.atributo is None:
+                continue
+            if termo.atributo == "parte":
+                valor = voc.normalizar_parte(termo.pt)
+            else:
+                valor = voc.normalizar(termo.atributo, termo.pt)
+            if valor is None:
+                sem_valor.append(f"{termo.en} -> {termo.pt} ({termo.atributo})")
+        assert sem_valor == []
+        assert "- rufous -> ferrugíneo" in regras.glossario_para_prompt()
 
     def test_config_dir_padrao(self):
         assert (get_settings().CONFIG_DIR / "wikipedia.yaml").exists()
@@ -269,3 +324,81 @@ class TestRelatorio:
         }
         linhas = w.relatorio_cobertura(especies, gravados, regras_wikipedia_padrao())
         assert all("item de mais de uma espécie: Q9" in r["avisos"] for r in linhas)
+
+
+class TestReserva:
+    def test_ler_paginas_por_nome(self):
+        resposta = {
+            "query": {
+                "redirects": [{"from": "Stilpnia cayana", "to": "Burnished-buff tanager"}],
+                "pages": [
+                    {"title": "Burnished-buff tanager", "pageprops": {"wikibase_item": "Q628075"}},
+                    {"title": "Hydropsalis parvula", "missing": True},
+                    {"title": "Sem item"},
+                ],
+            }
+        }
+        achados = w.ler_paginas_por_nome(
+            resposta, ["Stilpnia cayana", "Hydropsalis parvula", "Sem item"]
+        )
+        assert achados == {"Stilpnia cayana": "Q628075"}
+
+    def test_nomes_sem_artigo(self):
+        especies = [
+            EspecieEscopo("sp_com", ("Pitangus sulphuratus",)),
+            EspecieEscopo("sp_sem", ("Stilpnia cayana", "Tangara cayana velho")),
+            EspecieEscopo("sp_sem_item", ("Nada nada",)),
+        ]
+        itens = {
+            "Q1": {"nomes": ["Pitangus sulphuratus"], "titulos": {"en": "Great kiskadee"}},
+            "Q2": {"nomes": ["Stilpnia cayana"], "titulos": {"pt": "Saíra-amarela"}},
+        }
+        assert w.nomes_sem_artigo(especies, itens, "en") == [
+            "Nada nada",
+            "Stilpnia cayana",
+            "Tangara cayana velho",
+        ]
+        assert w.nomes_sem_artigo(especies, itens, "pt") == ["Nada nada", "Pitangus sulphuratus"]
+
+    def test_consulta_itens(self):
+        q = w.consulta_itens(["Q628075", "Q1"])
+        assert "VALUES ?item { wd:Q628075 wd:Q1 }" in q
+        assert "wdt:P225" in q and "wdt:P105" in q and "<https://en.wikipedia.org/>" in q
+
+    def test_juntar_reserva(self):
+        itens = {"Q2": {"qid": "Q2", "nomes": ["Stilpnia cayana"], "titulos": {}}}
+        novos = w.ler_sitelinks(
+            [
+                binding("Q628075", "Tangara cayana", en="Burnished-buff tanager", pt="Saíra"),
+                binding("Q9", "Pitangus", en="Pitangus", rank="Q34740"),  # gênero: fica fora
+            ]
+        )
+        achados = {
+            "en": {"Stilpnia cayana": "Q628075", "Outro": "Q9"},
+            "pt": {"Stilpnia cayana": "Q628075"},
+        }
+        w.juntar_reserva(itens, achados, novos)
+        assert set(itens) == {"Q2", "Q628075"}
+        assert itens["Q628075"] == {
+            "qid": "Q628075",
+            "nomes": ["Stilpnia cayana", "Tangara cayana"],
+            "titulos": {"en": "Burnished-buff tanager", "pt": "Saíra"},
+            "redirecionamento": {"en": "Stilpnia cayana", "pt": "Stilpnia cayana"},
+        }
+        dados = w.montar_dados(itens["Q628075"], {})
+        assert dados["redirecionamento"] == {"en": "Stilpnia cayana", "pt": "Stilpnia cayana"}
+        assert "redirecionamento" not in w.montar_dados(itens["Q2"], {})
+
+    def test_relatorio_avisa_o_titulo(self):
+        especies = [EspecieEscopo("sp_stilpnia_cayana", ("Stilpnia cayana",))]
+        gravados = {
+            "Q117260081": {"nomes": ["Stilpnia cayana"], "artigos": {"en": None, "pt": None}},
+            "Q628075": {
+                "nomes": ["Stilpnia cayana", "Tangara cayana"],
+                "redirecionamento": {"en": "Stilpnia cayana"},
+                "artigos": {"en": artigo("Burnished-buff tanager", "Intro."), "pt": None},
+            },
+        }
+        [linha] = w.relatorio_cobertura(especies, gravados, regras_wikipedia_padrao())
+        assert linha["en_titulo"] == "Burnished-buff tanager"
+        assert "en pelo título Stilpnia cayana" in linha["avisos"]

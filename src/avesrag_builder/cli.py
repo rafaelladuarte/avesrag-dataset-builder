@@ -265,6 +265,66 @@ def descrever_imagem(
 
 
 @app.command()
+def traduzir(
+    piloto: bool = OPCAO_PILOTO,
+    limite: int = typer.Option(
+        0, "--limite", min=0, help="No máximo N artigos (0 = sem limite); para calibrar."
+    ),
+    refazer: bool = typer.Option(
+        False, "--refazer", help="Traduz de novo mesmo o que já está em cache (pago)."
+    ),
+    sem_esperar: bool = typer.Option(
+        False, "--sem-esperar", help="Só envia o lote; a próxima execução coleta."
+    ),
+    sincrono: bool = typer.Option(
+        False, "--sincrono", help="Chamadas diretas, sem a API de batch (custa o dobro)."
+    ),
+    qid: list[str] = typer.Option(
+        [], "--qid", help="Só este item do Wikidata (ex.: Q202804; repita para vários)."
+    ),
+) -> None:
+    """[Wikipedia] raw_wikipedia -> wikipedia_traducoes (tradução das seções em inglês, b05).
+
+    Todas as seções de texto, menos as de `nao_traduzir` em config/wikipedia.yaml, com o
+    glossário de lá. Nenhuma etapa lê a tradução ainda (planos/plano_wikipedia.md).
+    """
+    from pymongo.errors import PyMongoError
+
+    from avesrag_builder.core.settings import MissingSettingError, get_settings
+    from avesrag_builder.core.vocabulario import VocabularioInvalido
+    from avesrag_builder.db.connection import get_db
+    from avesrag_builder.llm import fornecedor
+    from avesrag_builder.llm.base import ErroFornecedor
+    from avesrag_builder.traducao import executar
+
+    try:
+        settings = get_settings()
+        llm = fornecedor(settings)  # cobra a chave antes de conectar ao banco
+        resultado = executar(
+            get_db(),
+            llm,
+            settings,
+            piloto=piloto,
+            limite=limite,
+            refazer=refazer,
+            esperar=not sem_esperar,
+            sincrono=sincrono,
+            qids=qid or None,
+        )
+    except (
+        MissingSettingError,
+        VocabularioInvalido,
+        ErroFornecedor,
+        PyMongoError,
+        ValueError,
+    ) as e:
+        typer.echo(f"Falhou: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    for linha in resultado.linhas():
+        typer.echo(linha)
+
+
+@app.command()
 def ocorrencia(piloto: bool = OPCAO_PILOTO) -> None:
     """[etapa 4a] raw_gbif_ebird, raw_ibge_regioes e raw_ibge -> species_occurrence (frequência no eBird)."""
     from pymongo.errors import PyMongoError
