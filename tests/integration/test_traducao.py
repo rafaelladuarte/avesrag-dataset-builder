@@ -132,6 +132,31 @@ def test_invalida_e_refeita_uma_vez_no_sincrono(db):
     assert r.retentativas == 2 and len(f.sincronas) == 2 and r.contagem["ok"] == 2
 
 
+class FornecedorQueCorta(FornecedorFalso):
+    """No lote e na nova tentativa, devolve só o primeiro trecho (o defeito de 02/12); com um
+    trecho só no pedido, traduz direito."""
+
+    def gerar(self, pedido):
+        self.sincronas.append(pedido)
+        return Resposta(id=pedido.id, conteudo=_so_o_primeiro(pedido), tokens_entrada=10)
+
+
+def _so_o_primeiro(pedido):
+    primeiro = json.loads(traduzir_entrada(pedido))["secoes"][:1]
+    return json.dumps({"secoes": primeiro})
+
+
+def test_parte_cortada_salva_por_trecho(db):
+    f = FornecedorQueCorta(conteudo=_so_o_primeiro)
+    r = _executar(db, f)
+    # 2 partes: 1 nova tentativa cada + 1 pedido por trecho (2 trechos) cada
+    assert r.contagem["ok"] == 2 and r.por_trecho == 2 and len(f.sincronas) == 6
+    doc = db[WIKIPEDIA_TRADUCOES].find_one({"_id": "wikidata:Q1:en:0"})
+    assert doc["metodo"] == "por_trecho" and doc["erro"] is None
+    assert [s["texto_pt"] for s in doc["secoes"]] == ["PT Intro.", "PT Black head."]
+    assert _executar(db, FornecedorFalso()).cache == 2  # o cache vale pela parte, não pelo trecho
+
+
 def test_lote_aberto_e_retomado_sem_reenvio(db):
     f = FornecedorFalso(pronto=False)
     r = _executar(db, f, esperar=False)

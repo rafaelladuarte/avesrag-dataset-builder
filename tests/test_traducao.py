@@ -1,6 +1,7 @@
 """Tradução dos artigos da Wikipedia (b05, `traduzir`): trechos, partes, pedido e conferência."""
 
 import json
+import re
 from datetime import UTC, datetime
 
 import pytest
@@ -11,7 +12,10 @@ from avesrag_builder.core.vocabulario import vocabulario_padrao
 from avesrag_builder.ingest.wikipedia import cortar_secoes
 from avesrag_builder.llm.base import Resposta
 from avesrag_builder.traducao import (
+    POR_PARTE,
+    POR_TRECHO,
     Artigo,
+    Tradutor,
     Trecho,
     carregar_prompt_b05,
     conferir,
@@ -21,6 +25,7 @@ from avesrag_builder.traducao import (
     formatar_artigo,
     interpretar,
     montar_tarefas,
+    subtarefa,
 )
 
 DESCRICAO = (
@@ -214,5 +219,67 @@ class TestInterpretar:
         assert (d["qid"], d["revid"], d["parte"], d["partes"]) == ("Q202804", 1387535674, 0, 1)
         assert d["trechos"] == ["0", "1", "3", "4"] and d["secoes"] == secoes
         assert (d["prompt"], d["versao"], d["modelo"]) == ("b05_traducao", "1.1", "gpt-4o-mini")
+        assert d["metodo"] == POR_PARTE
         falhou = documento(tarefa, None, "invalido: x", (0, 0), em)
         assert falhou["status"] == "erro" and falhou["secoes"] is None
+
+
+class FornecedorQueCorta:
+    """Traduz ("PT " + texto) os trechos do pedido, mas devolve só os `corte` primeiros quando
+    o pedido tem mais de um trecho: o defeito do gpt-4o-mini nas 6 partes de 02/12."""
+
+    nome = "falso"
+
+    def __init__(self, corte=1, falha_no_trecho=None):
+        self.corte = corte
+        self.falha_no_trecho = falha_no_trecho
+        self.pedidos = []
+
+    def gerar(self, pedido):
+        self.pedidos.append(pedido)
+        achados = re.findall(r'<trecho id="([^"]+)"[^>]*>\n(.*?)\n</trecho>', pedido.entrada, re.S)
+        if len(achados) > 1:
+            achados = achados[: self.corte]
+        secoes = [
+            {"id": i, "titulo_pt": None, "texto_pt": "" if i == self.falha_no_trecho else "PT " + t}
+            for i, t in achados
+        ]
+        return Resposta(id=pedido.id, conteudo=json.dumps({"secoes": secoes}), tokens_entrada=10)
+
+
+class TestPorTrecho:
+    @pytest.fixture
+    def tarefa(self, prompt, voc, regras, settings):
+        return montar_tarefas(_artigo(regras), prompt, voc, regras, settings)[0]
+
+    def test_subtarefa_tem_um_trecho_e_o_mesmo_system(self, tarefa):
+        sub = subtarefa(tarefa, tarefa.trechos[1])
+        assert sub.trechos == (tarefa.trechos[1],) and sub.doc_id == tarefa.doc_id
+        assert sub.pedido.system == tarefa.pedido.system
+        assert sub.pedido.schema == tarefa.pedido.schema
+        assert sub.pedido.entrada.count("<trecho ") == 1 and sub.input_hash != tarefa.input_hash
+        assert sub.pedido.id != tarefa.pedido.id
+
+    def test_parte_cortada_salva_por_trecho(self, tarefa, settings, voc, regras):
+        falso = FornecedorQueCorta()
+        tradutor = Tradutor(None, falso, settings, voc, regras)
+        corte = falso.gerar(tarefa.pedido)
+        assert interpretar(tarefa, corte, regras.traducao)[0] is None
+        secoes, erro, tokens = tradutor._por_trecho(tarefa)
+        assert erro is None and [s["id"] for s in secoes] == [tr.id for tr in tarefa.trechos]
+        assert all(
+            s["texto_pt"] == "PT " + tr.texto for s, tr in zip(secoes, tarefa.trechos, strict=True)
+        )
+        assert tokens[0] == 10 * len(tarefa.trechos) and tradutor.resultado.por_trecho == 1
+
+    def test_um_trecho_ruim_derruba_a_parte(self, tarefa, settings, voc, regras):
+        ruim = tarefa.trechos[2].id
+        tradutor = Tradutor(None, FornecedorQueCorta(falha_no_trecho=ruim), settings, voc, regras)
+        secoes, erro, _ = tradutor._por_trecho(tarefa)
+        assert secoes is None and erro.startswith("por trecho, invalido") and ruim in erro
+        assert tradutor.resultado.por_trecho == 0
+
+    def test_documento_registra_o_metodo(self, tarefa, regras):
+        em = datetime(2026, 12, 2, tzinfo=UTC)
+        d = documento(tarefa, [], None, (0, 0), em, POR_TRECHO)
+        assert d["metodo"] == POR_TRECHO and d["input_hash"] == tarefa.input_hash

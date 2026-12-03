@@ -28,7 +28,7 @@ import json
 import time
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -66,6 +66,10 @@ LOTES_ABERTOS = {"status": "enviado", "etapa": ETAPA}
 LOTE_MONGO = 100
 INTERVALO_S = 60
 FATOR_SINCRONO = 2.0  # a chamada síncrona custa o dobro do preço de batch
+# Como a parte foi traduzida (`metodo` no documento): num pedido só, ou um pedido por trecho
+# (a reserva para as partes que o modelo devolve cortadas mesmo na nova tentativa).
+POR_PARTE = "por_parte"
+POR_TRECHO = "por_trecho"
 PASTA_RELATORIO = "wikipedia"
 # US$ por milhão de tokens na API de batch, por modelo (só para a estimativa do resumo);
 # um modelo fora da tabela usa o LLM_PRECO_* do settings.
@@ -232,6 +236,31 @@ def montar_tarefas(
     return tarefas
 
 
+def subtarefa(t: Tarefa, trecho: Trecho) -> Tarefa:
+    """A mesma tarefa com um trecho só (mesmo system, schema e modelo), para a reserva por
+    trecho de `Tradutor._processar`. O documento continua sendo o da parte (`t`)."""
+    texto = formatar_artigo(t.artigo.titulo, [trecho], t.artigo.nome_pt)
+    entrada = t.prompt.render_entrada({"artigo": texto})
+    input_hash = compute_source_hash(
+        {
+            "modelo": t.modelo,
+            "system": t.pedido.system,
+            "entrada": entrada,
+            "schema": t.pedido.schema,
+        }
+    )
+    return replace(
+        t,
+        trechos=(trecho,),
+        pedido=replace(
+            t.pedido,
+            id=f"{t.artigo.qid}:{LINGUA}:{t.parte}:{trecho.id}:{input_hash[:12]}",
+            entrada=entrada,
+        ),
+        input_hash=input_hash,
+    )
+
+
 def conferir(t: Tarefa, secoes: list[dict[str, Any]], params: ParametrosTraducao) -> str | None:
     """O motivo de recusa de uma tradução válida no contrato, ou None se ela serve."""
     esperados = [tr.id for tr in t.trechos]
@@ -290,6 +319,7 @@ def documento(
     erro: str | None,
     tokens: tuple[int, int],
     agora: datetime,
+    metodo: str = POR_PARTE,
 ) -> dict[str, Any]:
     return {
         "_id": t.doc_id,
@@ -310,6 +340,7 @@ def documento(
         "secoes": secoes,
         "status": "ok" if secoes else "erro",
         "erro": erro,
+        "metodo": metodo,
         "tokens_entrada": tokens[0],
         "tokens_saida": tokens[1],
         "gerado_em": agora,
@@ -392,6 +423,7 @@ class Resultado:
     lotes_coletados: list[str] = field(default_factory=list)
     lotes_em_andamento: list[str] = field(default_factory=list)
     contagem: Counter = field(default_factory=Counter)  # status final de cada parte
+    por_trecho: int = 0  # partes salvas pela reserva de um pedido por trecho
     tokens_entrada: int = 0
     tokens_saida: int = 0
     custo_usd: float = 0.0
@@ -401,7 +433,8 @@ class Resultado:
         linhas = [
             f"traduzir: {self.artigos} artigos em {self.partes} partes; cache {self.cache}, "
             f"enviadas {self.enviados}, em lote {self.em_lote}, "
-            f"retentativas {self.retentativas}, descartadas {self.descartados}",
+            f"retentativas {self.retentativas} ({self.por_trecho} salvas por trecho), "
+            f"descartadas {self.descartados}",
             f"  status: {self.contagem['ok']} ok, {self.contagem['erro']} com erro, "
             f"{self.contagem['pendente']} pendentes",
             f"  tokens: entrada {self.tokens_entrada}, saída {self.tokens_saida}; "
@@ -487,6 +520,7 @@ class Tradutor:
         for t, r in pares:
             self._somar(r, fator)
             tokens = (r.tokens_entrada, r.tokens_saida)
+            metodo = POR_PARTE
             secoes, erro = interpretar(t, r, params)
             if secoes is None:
                 log.warning(f"{t.doc_id}: {erro}; tentando de novo")
@@ -495,11 +529,38 @@ class Tradutor:
                 self._somar(r2, FATOR_SINCRONO)
                 tokens = (tokens[0] + r2.tokens_entrada, tokens[1] + r2.tokens_saida)
                 secoes, erro2 = interpretar(t, r2, params)
+                if secoes is None and len(t.trechos) > 1:
+                    log.warning(f"{t.doc_id}: {erro2}; traduzindo um trecho por vez")
+                    secoes, erro2, extra = self._por_trecho(t)
+                    tokens = (tokens[0] + extra[0], tokens[1] + extra[1])
+                    metodo = POR_TRECHO
                 if secoes is None:
                     log.error(f"{t.doc_id}: {erro2}")
                     erro = erro2 or erro
-            docs.append(documento(t, secoes, None if secoes else erro, tokens, datetime.now(UTC)))
+            docs.append(
+                documento(t, secoes, None if secoes else erro, tokens, datetime.now(UTC), metodo)
+            )
         self._gravar(docs)
+
+    def _por_trecho(
+        self, t: Tarefa
+    ) -> tuple[list[dict[str, Any]] | None, str | None, tuple[int, int]]:
+        """Reserva para uma parte que volta cortada duas vezes: um pedido síncrono por trecho
+        (sem nova tentativa). Só serve se todos os trechos passarem na conferência."""
+        params = self.regras.traducao
+        secoes: list[dict[str, Any]] = []
+        entrada = saida = 0
+        for trecho in t.trechos:
+            sub = subtarefa(t, trecho)
+            r = self.fornecedor.gerar(sub.pedido)
+            self._somar(r, FATOR_SINCRONO)
+            entrada, saida = entrada + r.tokens_entrada, saida + r.tokens_saida
+            parcial, erro = interpretar(sub, r, params)
+            if parcial is None:
+                return None, f"por trecho, {erro}", (entrada, saida)
+            secoes += parcial
+        self.resultado.por_trecho += 1
+        return secoes, None, (entrada, saida)
 
     # -- lotes ----------------------------------------------------------------
 
