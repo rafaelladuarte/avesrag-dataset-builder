@@ -36,6 +36,18 @@ class Silhueta(_Base):
 Alvo = str | list[str]
 
 
+class Medida(_Base):
+    """Uma proporção medida: os `cortes` crescentes separam os `valores`."""
+
+    cortes: list[float] = Field(min_length=1)
+    valores: list[str]
+    margem: float = Field(default=0.0, ge=0)
+
+
+class Medidas(_Base):
+    cauda: Medida
+
+
 class RegrasSilhuetaArquivo(_Base):
     versao: str
     padrao: str
@@ -43,6 +55,7 @@ class RegrasSilhuetaArquivo(_Base):
     por_ordem: dict[str, Alvo] = Field(default_factory=dict)
     por_familia: dict[str, Alvo] = Field(default_factory=dict)
     por_genero: dict[str, Alvo] = Field(default_factory=dict)
+    medidas: Medidas
 
 
 def _lista(alvo: Alvo) -> list[str]:
@@ -75,6 +88,17 @@ class RegrasSilhueta:
                     if valor not in arquivo.valores:
                         erros.append(f"{nivel}.{chave}: {valor!r} não está em valores")
 
+        for nome, medida in arquivo.medidas:
+            if len(medida.valores) != len(medida.cortes) + 1:
+                erros.append(f"medidas.{nome}: precisa de um valor a mais que os cortes")
+            if medida.cortes != sorted(set(medida.cortes)):
+                erros.append(f"medidas.{nome}.cortes: use números crescentes e sem repetição")
+            if len(medida.valores) != len(set(medida.valores)):
+                erros.append(f"medidas.{nome}.valores: valor repetido")
+            for valor in medida.valores:
+                if not VALOR_RE.match(valor):
+                    erros.append(f"medidas.{nome}.valores: {valor!r} fora do padrão")
+
         if erros:
             raise VocabularioInvalido(self.origem, erros)
 
@@ -98,6 +122,15 @@ class RegrasSilhueta:
         """Atalho para o subdocumento `taxonomia` da ficha (`ordem`, `familia`, `genero`)."""
         t = taxonomia or {}
         return self.silhuetas(t.get("ordem"), t.get("familia"), t.get("genero"))
+
+    def classe_medida(self, nome: str, razao: float) -> list[str]:
+        """As classes da proporção medida: a do intervalo e, a menos da `margem` de um
+        corte, também a vizinha (em ordem)."""
+        medida: Medida = getattr(self.arquivo.medidas, nome)
+        classes = set()
+        for r in (razao - medida.margem, razao, razao + medida.margem):
+            classes.add(sum(r >= corte for corte in medida.cortes))
+        return [medida.valores[i] for i in sorted(classes)]
 
 
 def carregar_regras_silhueta(path: Path | str) -> RegrasSilhueta:

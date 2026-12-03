@@ -23,9 +23,9 @@ DOMINIO_IMAGEM = "descricao_imagem"
 # Domínios gravados com `ativo: false` (a busca os ignora por padrão).
 DOMINIOS_INATIVOS = frozenset({DOMINIO_IMAGEM})
 
-# Atributos da ficha que não viram filtro: o número e a lista de pares (parte, cor),
-# que o índice não consegue filtrar como valor simples.
-FORA_DOS_FILTROS = ("comprimento_cm", "cores_por_parte", "bico")
+# Atributos da ficha que não viram filtro: o número, a lista de pares (parte, cor) e os
+# objetos medidos (bico, forma), que o índice não consegue filtrar como valor simples.
+FORA_DOS_FILTROS = ("comprimento_cm", "cores_por_parte", "bico", "forma")
 CHAVES_FILTRO = (
     *(nome for nome in Atributos.model_fields if nome not in FORA_DOS_FILTROS),
     "familia",

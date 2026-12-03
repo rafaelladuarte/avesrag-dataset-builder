@@ -31,6 +31,7 @@ from avesrag_builder.core.models import Atributos, Meta, Prov, Species
 from avesrag_builder.core.regras_ficha import RegrasFicha, regras_ficha_padrao
 from avesrag_builder.core.regras_fusao import RegrasFusao, regras_fusao_padrao
 from avesrag_builder.core.regras_midia import RegrasMidia, regras_midia_padrao
+from avesrag_builder.core.regras_silhueta import RegrasSilhueta, regras_silhueta_padrao
 from avesrag_builder.core.settings import Settings, get_settings
 from avesrag_builder.core.vocabulario import (
     RegrasBico,
@@ -205,11 +206,13 @@ def montar(
     birdalbum: tuple[str, str] | None = None,
     midia_regras: RegrasMidia | None = None,
     ficha_regras: RegrasFicha | None = None,
+    silhueta: RegrasSilhueta | None = None,
 ) -> Ficha:
     """Ficha de uma espécie. Levanta `ValidationError` se faltar o nome em português.
 
     `birdalbum` é (repositório, commit) das ilustrações; sem ele, vale o do settings.
     `midia_regras` escolhe a foto; sem ele, vale o `config/regras_midia.yaml`.
+    `silhueta` traz os cortes da forma medida; sem ele, vale o `config/regras_silhueta.yaml`.
     """
     midia_regras = midia_regras or regras_midia_padrao()
     ficha_regras = ficha_regras or regras_ficha_padrao()
@@ -261,6 +264,7 @@ def montar(
         "marcas": r.lista_llm(d, r.B01, "marcas", vocab, descartes),
         "bico_tipo": r.bico_tipo(d, familia, bico),
         "bico": r.bico_medido(d, bico),
+        "forma": r.forma_medida(d, comprimento, silhueta or regras_silhueta_padrao()),
         "cauda": r.lista_llm(d, r.B01, "cauda", vocab, descartes),
         "ambiente": r.ambiente(d, vocab, descartes),
         "onde_estava": r.onde_estava(d, vocab, descartes),

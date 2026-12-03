@@ -11,6 +11,7 @@ import pytest
 from avesrag_builder.core.models import Prov
 from avesrag_builder.core.regras_fusao import regras_fusao_padrao
 from avesrag_builder.core.regras_midia import regras_midia_padrao
+from avesrag_builder.core.regras_silhueta import regras_silhueta_padrao
 from avesrag_builder.core.vocabulario import regras_bico_padrao, vocabulario_padrao
 from avesrag_builder.fuse import regras as r
 from avesrag_builder.fuse.species import montar
@@ -279,6 +280,36 @@ class TestBicoMedido:
 
     def test_sem_avonet(self, bico):
         assert r.bico_medido(bem_te_vi(avonet=None), bico) is None
+
+
+class TestFormaMedida:
+    """Cauda medida em % do comprimento (plano_retrato.md §3.1b)."""
+
+    COMP = r.Campo(29.0, Prov(fonte="wikiaves"))  # 29 cm
+
+    @pytest.fixture
+    def silhueta(self):
+        return regras_silhueta_padrao()
+
+    @pytest.mark.parametrize(
+        "cauda_mm, esperado",
+        [(50.0, ["curta"]), (110.0, ["media"]), (150.0, ["longa"]), (127.0, ["media", "longa"])],
+    )
+    def test_classes(self, silhueta, cauda_mm, esperado):
+        d = bem_te_vi(avonet={"Tail.Length": cauda_mm, "Inference": "NO"})
+        campo = r.forma_medida(d, self.COMP, silhueta)
+        assert campo.valor == {"cauda": esperado}
+        assert (campo.prov.fonte, campo.prov.metodo) == ("avonet", "medida")
+
+    def test_sem_comprimento(self, silhueta):
+        d = bem_te_vi(avonet={"Tail.Length": 100.0})
+        assert r.forma_medida(d, None, silhueta) is None
+
+    def test_inferida_ou_sem_medida(self, silhueta):
+        inferida = bem_te_vi(avonet={"Tail.Length": 100.0, "Inference": "YES"})
+        assert r.forma_medida(inferida, self.COMP, silhueta) is None
+        assert r.forma_medida(bem_te_vi(avonet={}), self.COMP, silhueta) is None
+        assert r.forma_medida(bem_te_vi(avonet=None), self.COMP, silhueta) is None
 
 
 class TestTamanho:

@@ -9,7 +9,8 @@
 # Fica fora do `vocabulario.yaml` de propósito: o extrator do builder e o `c01` do
 # assistant não mudam. Só o retrato (e a pergunta da conversa, se adotada) a usam.
 #
-# Verificado por core/regras_silhueta.py: todo alvo existe em `valores`.
+# Verificado por core/regras_silhueta.py: todo alvo existe em `valores`, e as medidas
+# têm um valor a mais que os cortes.
 # Primeira versão: 03/12/2026, com as 69 famílias do piloto. A revisar pela usuária.
 
 versao: "0.1"
@@ -66,3 +67,20 @@ por_familia:
   Laridae: andorinha                         # trinta-réis
 
 por_genero: {}
+
+# Ajustes de forma medidos (plano_retrato.md §3.1b), em `atributos.forma` da ficha.
+# Cauda: `Tail.Length` do AVONET (mm) dividido pelo `comprimento_cm` da ficha, em %.
+# Cortes escolhidos em 03/12/2026 com aves conhecidas, não com os casos de avaliação:
+# os textos chamam de curta a cauda de mediana 34% e de longa a de mediana 46%.
+#   curta (< 32): garças, saracuras, jaçanã, urubu-preto (27), quero-quero (27), biguá
+#   longa (>= 44): anu (55), bacurau (54), arara-canindé (62), periquitão (47),
+#                  beija-flor-tesoura (52), sabiá-laranjeira (45, no limite)
+# A menos de `margem` pontos de um corte, a ficha recebe as duas classes vizinhas.
+# Sem a medida, com a medida inferida pelo AVONET ou sem `comprimento_cm`: sem valor.
+# As pernas pelo `Tarsus.Length` não servem (garça-branca-grande 16,8 = tico-tico 15,9):
+# ficam pela silhueta.
+medidas:
+  cauda:
+    cortes: [32, 44]
+    valores: [curta, media, longa]
+    margem: 1.5

@@ -19,6 +19,7 @@ from avesrag_builder.core.models import Prov
 from avesrag_builder.core.regras_ficha import RegrasFicha
 from avesrag_builder.core.regras_fusao import RegrasFusao
 from avesrag_builder.core.regras_midia import RegrasMidia
+from avesrag_builder.core.regras_silhueta import RegrasSilhueta
 from avesrag_builder.core.vocabulario import RegrasBico, Vocabulario
 from avesrag_builder.ingest import birdalbum as ba
 
@@ -504,6 +505,25 @@ def bico_medido(d: DadosEspecie, bico: RegrasBico) -> Campo | None:
         "comprimento": bico.classe_medida("comprimento", culmen / escala),
         "espessura": bico.classe_medida("espessura", fundo / escala),
     }
+    return Campo(valor, Prov(fonte="avonet", metodo="medida"))
+
+
+def forma_medida(
+    d: DadosEspecie, comprimento: Campo | None, silhueta: RegrasSilhueta
+) -> Campo | None:
+    """Proporções medidas (plano_retrato.md §3.1b): a cauda pelo `Tail.Length` do AVONET
+    em % do `comprimento_cm` da ficha.
+
+    Sem a medida, com a medida inferida pelo AVONET (`Inference`) ou sem o comprimento,
+    não preenche."""
+    dados = d.avonet or {}
+    if comprimento is None or _texto(dados.get("Inference")) == "YES":
+        return None
+    cauda_mm = _numero(dados.get("Tail.Length"))
+    if not cauda_mm:
+        return None
+    razao = cauda_mm / (comprimento.valor * 10) * 100
+    valor = {"cauda": silhueta.classe_medida("cauda", razao)}
     return Campo(valor, Prov(fonte="avonet", metodo="medida"))
 
 

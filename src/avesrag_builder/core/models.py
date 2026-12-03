@@ -241,6 +241,12 @@ class Bico(MongoModel):
     espessura: str | None = None
 
 
+class Forma(MongoModel):
+    """Proporções medidas (AVONET): valores de `medidas` do `regras_silhueta.yaml`."""
+
+    cauda: list[str] | None = None
+
+
 class Atributos(MongoModel):
     tamanho: list[str] | None = None
     comprimento_cm: float | None = Field(default=None, gt=0)
@@ -249,6 +255,7 @@ class Atributos(MongoModel):
     marcas: list[str] | None = None
     bico_tipo: str | None = None
     bico: Bico | None = None
+    forma: Forma | None = None
     cauda: list[str] | None = None
     ambiente: list[str] | None = None
     onde_estava: list[str] | None = None

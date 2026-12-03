@@ -17,6 +17,8 @@ valores:
   passarinho: { rotulo: passarinho, descricao: "x" }
   garca: { rotulo: garça, descricao: "x" }
   pato: { rotulo: pato, descricao: "x" }
+medidas:
+  cauda: { cortes: [32, 44], valores: [curta, media, longa], margem: 1.5 }
 """
 
 
@@ -87,12 +89,34 @@ class TestValidacao:
         assert "repetida" in _erros(tmp_path, "por_ordem: { X: [garca, garca] }\n")
 
     def test_valor_com_acento(self, tmp_path):
-        assert "valores.garça" in _erros(
-            tmp_path, base=MINIMO + '  garça: { rotulo: garça, descricao: "x" }\n'
-        )
+        base = MINIMO.replace("medidas:", '  garça: { rotulo: garça, descricao: "x" }\nmedidas:')
+        assert "valores.garça" in _erros(tmp_path, base=base)
 
     def test_campo_desconhecido(self, tmp_path):
         assert "por_especie" in _erros(tmp_path, "por_especie: {}\n")
 
     def test_chave_duplicada(self, tmp_path):
         assert "duplicada" in _erros(tmp_path, "por_ordem:\n  X: garca\n  X: pato\n")
+
+
+class TestMedidas:
+    def test_classes_e_margem(self, tmp_path):
+        r = _carregar(tmp_path)
+        assert r.classe_medida("cauda", 20) == ["curta"]
+        assert r.classe_medida("cauda", 38) == ["media"]
+        assert r.classe_medida("cauda", 50) == ["longa"]
+        assert r.classe_medida("cauda", 31) == ["curta", "media"]
+        assert r.classe_medida("cauda", 44.5) == ["media", "longa"]
+
+    def test_arquivo_real(self):
+        r = regras_silhueta_padrao()
+        assert r.classe_medida("cauda", 17) == ["curta"]  # garça-branca-grande
+        assert r.classe_medida("cauda", 55) == ["longa"]  # anu-branco
+
+    def test_valores_e_cortes(self, tmp_path):
+        base = MINIMO.replace("valores: [curta, media, longa]", "valores: [curta, longa]")
+        assert "um valor a mais que os cortes" in _erros(tmp_path, base=base)
+
+    def test_cortes_fora_de_ordem(self, tmp_path):
+        base = MINIMO.replace("cortes: [32, 44]", "cortes: [44, 32]")
+        assert "crescentes" in _erros(tmp_path, base=base)
