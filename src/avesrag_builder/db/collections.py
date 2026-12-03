@@ -30,6 +30,10 @@ SPECIES_RETRIEVAL_DOCS = "species_retrieval_docs"
 # Descrição visual de cada espécie pela ilustração (b04, `descrever-imagem`): só para avaliação,
 # nenhuma outra etapa lê.
 SPECIES_IMAGE_DESCRIPTIONS = "species_image_descriptions"
+# Cópia da `species` com as cores por parte completadas pela frase do b04 (B22, 03/12): só as
+# partes que a ficha não tem; escrita por `avesrag-assistant/scripts/montar_species_v2.py`, só
+# para avaliação. Nenhuma etapa do builder lê nem escreve.
+SPECIES_V2 = "species_v2"
 
 # Tradução para o português das seções dos artigos da Wikipedia em inglês (`traduzir`, b05;
 # plano_wikipedia.md): um documento por parte de artigo; nenhuma etapa lê ainda.
