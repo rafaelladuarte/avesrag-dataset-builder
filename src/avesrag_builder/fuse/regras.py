@@ -508,6 +508,13 @@ def bico_medido(d: DadosEspecie, bico: RegrasBico) -> Campo | None:
     return Campo(valor, Prov(fonte="avonet", metodo="medida"))
 
 
+def silhueta(taxonomia: Campo | None, regras: RegrasSilhueta) -> Campo | None:
+    """Silhueta do retrato (plano_retrato.md §3.1): gênero, família ou ordem, pelas regras."""
+    if taxonomia is None:
+        return None
+    return Campo(regras.da_taxonomia(taxonomia.valor), Prov(fonte="regra_taxonomia"))
+
+
 def forma_medida(
     d: DadosEspecie, comprimento: Campo | None, silhueta: RegrasSilhueta
 ) -> Campo | None:

@@ -312,6 +312,26 @@ class TestFormaMedida:
         assert r.forma_medida(bem_te_vi(avonet=None), self.COMP, silhueta) is None
 
 
+class TestSilhueta:
+    def test_pela_taxonomia(self):
+        tax = r.Campo(
+            {"ordem": "Pelecaniformes", "familia": "Ardeidae", "genero": "Ardea"},
+            Prov(fonte="cbro"),
+        )
+        campo = r.silhueta(tax, regras_silhueta_padrao())
+        assert campo.valor == ["garca"]
+        assert campo.prov.fonte == "regra_taxonomia"
+
+    def test_sem_taxonomia(self):
+        assert r.silhueta(None, regras_silhueta_padrao()) is None
+
+    def test_na_ficha(self):
+        ficha = montar(
+            bem_te_vi(), vocabulario_padrao(), regras_bico_padrao(), regras_fusao_padrao()
+        )
+        assert ficha.species.atributos.silhueta == ["passarinho"]
+
+
 class TestTamanho:
     def test_comprimento_e_a_media_arredondada(self, regras):
         campo = r.comprimento_cm(bem_te_vi(), regras, r.Descartes())

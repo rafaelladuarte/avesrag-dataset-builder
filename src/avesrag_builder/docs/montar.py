@@ -24,8 +24,8 @@ DOMINIO_IMAGEM = "descricao_imagem"
 DOMINIOS_INATIVOS = frozenset({DOMINIO_IMAGEM})
 
 # Atributos da ficha que não viram filtro: o número, a lista de pares (parte, cor) e os
-# objetos medidos (bico, forma), que o índice não consegue filtrar como valor simples.
-FORA_DOS_FILTROS = ("comprimento_cm", "cores_por_parte", "bico", "forma")
+# objetos medidos (bico, forma) e a silhueta do retrato (fora do vocabulário), que o índice não consegue filtrar como valor simples.
+FORA_DOS_FILTROS = ("comprimento_cm", "cores_por_parte", "bico", "forma", "silhueta")
 CHAVES_FILTRO = (
     *(nome for nome in Atributos.model_fields if nome not in FORA_DOS_FILTROS),
     "familia",

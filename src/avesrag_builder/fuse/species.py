@@ -212,10 +212,11 @@ def montar(
 
     `birdalbum` é (repositório, commit) das ilustrações; sem ele, vale o do settings.
     `midia_regras` escolhe a foto; sem ele, vale o `config/regras_midia.yaml`.
-    `silhueta` traz os cortes da forma medida; sem ele, vale o `config/regras_silhueta.yaml`.
+    `silhueta` traz as regras da silhueta e os cortes da forma medida; sem ele, vale o `config/regras_silhueta.yaml`.
     """
     midia_regras = midia_regras or regras_midia_padrao()
     ficha_regras = ficha_regras or regras_ficha_padrao()
+    silhueta = silhueta or regras_silhueta_padrao()
     if birdalbum is None:
         s = get_settings()
         birdalbum = (s.BIRDALBUM_REPO, s.BIRDALBUM_REF)
@@ -264,7 +265,8 @@ def montar(
         "marcas": r.lista_llm(d, r.B01, "marcas", vocab, descartes),
         "bico_tipo": r.bico_tipo(d, familia, bico),
         "bico": r.bico_medido(d, bico),
-        "forma": r.forma_medida(d, comprimento, silhueta or regras_silhueta_padrao()),
+        "forma": r.forma_medida(d, comprimento, silhueta),
+        "silhueta": r.silhueta(tax, silhueta),
         "cauda": r.lista_llm(d, r.B01, "cauda", vocab, descartes),
         "ambiente": r.ambiente(d, vocab, descartes),
         "onde_estava": r.onde_estava(d, vocab, descartes),

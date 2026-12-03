@@ -256,6 +256,7 @@ class Atributos(MongoModel):
     bico_tipo: str | None = None
     bico: Bico | None = None
     forma: Forma | None = None
+    silhueta: list[str] | None = None  # valores de `regras_silhueta.yaml`, pela taxonomia
     cauda: list[str] | None = None
     ambiente: list[str] | None = None
     onde_estava: list[str] | None = None
