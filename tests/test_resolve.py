@@ -8,6 +8,7 @@ from avesrag_builder.resolve.registry import (
     COLUNAS_BIRDBASE,
     Fontes,
     Taxon,
+    nomes_wikipedia_en,
     resolver_todas,
 )
 
@@ -41,6 +42,7 @@ class TestFontesExatas:
             birdbase={BL: {"Pitangus sulphuratus": "10"}, IOC: {}, EB: {}},
             birdbase_ebird={"10": "Pitangus sulphuratus"},
             taxa=_taxa(("grekis", "Pitangus sulphuratus", "Tyrannidae")),
+            wikipedia={"Pitangus sulphuratus": [("wikidata:Q1", "exato")]},
         )
         (r,) = resolver_todas(
             [_especie("11450", "Pitangus sulphuratus", comum="bem-te-vi")], f, AGORA
@@ -53,6 +55,7 @@ class TestFontesExatas:
             "avonet": "birdlife:Pitangus sulphuratus",
             "birdbase": "10",
             "ebird": "grekis",
+            "wikipedia": "wikidata:Q1",
         }
         assert set(r.match.values()) == {"exato"}
 
@@ -159,3 +162,48 @@ def test_species_id_estavel_entre_execucoes():
     a = [r.species_id for r in resolver_todas(especies, _fontes(), AGORA)]
     b = [r.species_id for r in resolver_todas(list(reversed(especies)), _fontes(), AGORA)]
     assert sorted(a) == sorted(b)
+
+
+class TestWikipedia:
+    def test_nomes_do_item(self):
+        dados = {
+            "nomes": ["Amazilia fimbriata", "Chionomesa fimbriata"],
+            "redirecionamento": {"en": "Chionomesa fimbriata"},
+        }
+        assert nomes_wikipedia_en(dados) == [
+            ("Amazilia fimbriata", "exato"),
+            ("Chionomesa fimbriata", "ponte"),
+        ]
+
+    def test_redirecionamento_de_outra_lingua_nao_vale(self):
+        # Tyto furcata leva, na Wikipedia em português, ao artigo da suindara europeia
+        dados = {"nomes": ["Tyto alba", "Tyto furcata"], "redirecionamento": {"pt": "Tyto furcata"}}
+        assert nomes_wikipedia_en(dados) == [("Tyto alba", "exato")]
+
+    def test_prefere_o_nome_do_ebird_e_o_exato(self):
+        f = _fontes(
+            taxa=_taxa(("crsfly1", "Empidonomus aurantioatrocristatus", "Tyrannidae")),
+            crosswalk={
+                "Griseotyrannus aurantioatrocristatus": {"Empidonomus aurantioatrocristatus"}
+            },
+            wikipedia={
+                "Empidonomus aurantioatrocristatus": [
+                    ("wikidata:Q9", "ponte"),
+                    ("wikidata:Q5", "exato"),
+                ],
+                "Griseotyrannus aurantioatrocristatus": [("wikidata:Q1", "exato")],
+            },
+        )
+        (r,) = resolver_todas([_especie("1", "Griseotyrannus aurantioatrocristatus")], f, AGORA)
+        assert r.chaves.wikipedia == "wikidata:Q5"
+        assert r.match["wikipedia"] == "exato"
+
+    def test_pelo_redirecionamento_e_ponte(self):
+        f = _fontes(wikipedia={"Chionomesa fimbriata": [("wikidata:Q873437", "ponte")]})
+        (r,) = resolver_todas([_especie("1", "Chionomesa fimbriata")], f, AGORA)
+        assert (r.chaves.wikipedia, r.match["wikipedia"]) == ("wikidata:Q873437", "ponte")
+
+    def test_sem_artigo(self):
+        (r,) = resolver_todas([_especie("1", "Avis a")], _fontes(), AGORA)
+        assert r.chaves.wikipedia is None
+        assert r.match["wikipedia"] == "sem_match"

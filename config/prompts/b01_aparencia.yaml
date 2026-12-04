@@ -9,6 +9,11 @@ temperatura: null # o gpt-6-luna recusa o parâmetro (teste de 21/11/2026)
 schema: B01Aparencia
 vocabulario: [cores, cores_por_parte, marcas, cauda]
 campos: [caracteristicas]
+# Ciclo 3b (D3): o mesmo prompt sobre a introdução e a descrição do artigo da Wikipedia em
+# inglês, com a descrição da fonte trocada no system; no WikiAves, o system não muda.
+descricao_fonte: um texto em português da enciclopédia WikiAves
+fontes:
+  wikipedia_en: um texto em inglês da Wikipedia
 
 system: |
   Você extrai características visuais de uma espécie de ave a partir de um texto

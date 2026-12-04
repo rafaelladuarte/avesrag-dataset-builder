@@ -1,6 +1,7 @@
 """Etapa 3 (`extract`): raw_wikiaves + species_registry -> species_extractions.
 
-Para cada espécie × prompt (b01–b03):
+Para cada espécie × prompt (b01–b03) × fonte (o WikiAves; e, nos prompts com `fontes`, o
+artigo da Wikipedia em inglês, ciclo 3b):
 
 1. monta o pedido e o `input_hash` (modelo + system renderizado + entrada + schema);
 2. pula o par se já há extração com o mesmo hash e a mesma versão (cache);
@@ -28,7 +29,15 @@ from pymongo import ReplaceOne
 from pymongo.database import Database
 
 from avesrag_builder.core.logging import get_logger
-from avesrag_builder.core.models import Extraction, LoteLLM, Validacao, compute_source_hash
+from avesrag_builder.core.models import (
+    FONTE_WIKIAVES,
+    Extraction,
+    LoteLLM,
+    Validacao,
+    compute_source_hash,
+    id_extracao,
+    rotulo_extracao,
+)
 from avesrag_builder.core.settings import Settings, get_settings
 from avesrag_builder.core.vocabulario import Vocabulario, vocabulario_padrao
 from avesrag_builder.db.collections import (
@@ -41,6 +50,7 @@ from avesrag_builder.db.collections import (
 )
 from avesrag_builder.extract.contratos import SCHEMAS, contrato, normalizar_saida, schema_estrito
 from avesrag_builder.extract.evidencias import evidencias, nao_encontradas
+from avesrag_builder.extract.fontes import WIKIPEDIA_EN, textos_wikipedia_en
 from avesrag_builder.llm.base import Fornecedor, Pedido, Resposta
 from avesrag_builder.llm.prompts import CAMPOS_WIKIAVES, Prompt, carregar_prompts
 from avesrag_builder.resolve.registry import especies_do_piloto
@@ -67,10 +77,15 @@ class Tarefa:
     input_hash: str
     texto_fonte: str  # textos de entrada juntos, para conferir as evidências
     sem_texto: bool
+    fonte: str = FONTE_WIKIAVES
 
     @property
     def extraction_id(self) -> str:
-        return f"{self.species_id}:{self.prompt.id}"
+        return id_extracao(self.species_id, self.prompt.id, self.fonte)
+
+    @property
+    def rotulo(self) -> str:
+        return rotulo_extracao(self.prompt.id, self.fonte)
 
 
 def custom_id(species_id: str, prompt_id: str, input_hash: str) -> str:
@@ -83,11 +98,13 @@ def montar_tarefa(
     prompt: Prompt,
     voc: Vocabulario,
     settings: Settings,
+    fonte: str = FONTE_WIKIAVES,
 ) -> Tarefa:
+    """`textos`: os campos do WikiAves; numa outra fonte, o texto dela no campo do prompt."""
     modelo = prompt.modelo or settings.LLM_MODEL
     modelo_contrato = contrato(prompt.schema_nome, prompt.vocabulario, voc)
     schema = schema_estrito(modelo_contrato)
-    system = prompt.render_system(voc)
+    system = prompt.render_system(voc, fonte=fonte)
     usados = {c: (textos.get(c) or "").strip() for c in prompt.campos}
     entrada = prompt.render_entrada(usados)
     input_hash = compute_source_hash(
@@ -99,7 +116,7 @@ def montar_tarefa(
         modelo=modelo,
         contrato=modelo_contrato,
         pedido=Pedido(
-            id=custom_id(species_id, prompt.id, input_hash),
+            id=custom_id(species_id, rotulo_extracao(prompt.id, fonte), input_hash),
             modelo=modelo,
             system=system,
             entrada=entrada,
@@ -109,6 +126,7 @@ def montar_tarefa(
         input_hash=input_hash,
         texto_fonte="\n".join(t for t in usados.values() if t),
         sem_texto=not any(usados.values()),
+        fonte=fonte,
     )
 
 
@@ -171,6 +189,7 @@ def _extraction(t: Tarefa, saida: dict[str, Any], validacao: Validacao) -> Extra
         id=t.extraction_id,
         species_id=t.species_id,
         prompt=t.prompt.id,
+        fonte=t.fonte,
         versao=t.prompt.versao,
         modelo=t.modelo,
         input_hash=t.input_hash,
@@ -262,12 +281,29 @@ class Extrator:
 
     def tarefas(self, species_ids: Iterable[str]) -> dict[str, Tarefa]:
         """custom_id -> tarefa, para as espécies dadas."""
-        textos = carregar_textos(self.db, species_ids)
-        tarefas = (
+        ids = list(species_ids)
+        textos = carregar_textos(self.db, ids)
+        tarefas = [
             montar_tarefa(sid, txt, p, self.voc, self.settings)
             for sid, txt in textos.items()
             for p in self.prompts
-        )
+        ]
+        extras = {f for p in self.prompts for f in p.fontes}
+        if WIKIPEDIA_EN in extras:
+            wikipedia = textos_wikipedia_en(self.db, ids)
+            tarefas += [
+                montar_tarefa(
+                    sid,
+                    {p.campos[0]: wikipedia.get(sid, "")},
+                    p,
+                    self.voc,
+                    self.settings,
+                    WIKIPEDIA_EN,
+                )
+                for sid in textos
+                for p in self.prompts
+                if WIKIPEDIA_EN in p.fontes
+            ]
         return {t.pedido.id: t for t in tarefas}
 
     def _em_cache(self, tarefas: Iterable[Tarefa]) -> set[str]:
@@ -437,11 +473,12 @@ class Extrator:
             for d in self.db[SPECIES_EXTRACTIONS].find({"_id": {"$in": list(por_extracao)}})
         }
         linhas_tsv = []
-        por_prompt: dict[str, Counter] = {p.id: Counter() for p in self.prompts}
-        ev: dict[str, Counter] = {p.id: Counter() for p in self.prompts}
+        rotulos = sorted({t.rotulo for t in tarefas.values()})
+        por_prompt: dict[str, Counter] = {r: Counter() for r in rotulos}
+        ev: dict[str, Counter] = {r: Counter() for r in rotulos}
         for eid, t in sorted(por_extracao.items()):
             d = docs.get(eid)
-            contagem = por_prompt[t.prompt.id]
+            contagem = por_prompt[t.rotulo]
             if d is None or d.get("input_hash") != t.input_hash:
                 status, n_valores, faltando, erro = "pendente", 0, [], ""
             else:
@@ -454,10 +491,10 @@ class Extrator:
                 )
                 n_valores = _n_valores(d.get("saida") or {})
                 faltando = v.get("evidencias_nao_encontradas") or []
-                ev[t.prompt.id]["total"] += len(evidencias(d.get("saida") or {}))
-                ev[t.prompt.id]["faltando"] += len(faltando)
+                ev[t.rotulo]["total"] += len(evidencias(d.get("saida") or {}))
+                ev[t.rotulo]["faltando"] += len(faltando)
             contagem[status] += 1
-            linhas_tsv.append([t.species_id, t.prompt.id, status, n_valores, len(faltando), erro])
+            linhas_tsv.append([t.species_id, t.rotulo, status, n_valores, len(faltando), erro])
 
         caminho = Path(self.settings.REPORTS_DIR) / "extract.tsv"
         caminho.parent.mkdir(parents=True, exist_ok=True)
@@ -477,8 +514,8 @@ class Extrator:
 
         res = self.resultado
         linhas = [
-            f"extract: {res.pares} pares ({res.pares // max(len(self.prompts), 1)} espécies × "
-            f"{len(self.prompts)} prompts); cache {res.cache}, sem texto {res.sem_texto}, "
+            f"extract: {res.pares} pares ({res.pares // max(len(rotulos), 1)} espécies × "
+            f"{len(rotulos)} prompts e fontes); cache {res.cache}, sem texto {res.sem_texto}, "
             f"enviados {res.enviados}, em lote {res.em_lote}",
         ]
         for pid, c in por_prompt.items():

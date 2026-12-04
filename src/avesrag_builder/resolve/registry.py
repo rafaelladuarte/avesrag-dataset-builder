@@ -15,6 +15,14 @@ nome científico), com a chave de cada fonte (`_id` do doc no `raw_*`, ou o
   As famílias equivalentes (ex.: Rhynchocyclidae no WikiAves = Tyrannidae no
   eBird) saem dos casamentos exatos, sem tabela fixa. Os passos 3 e 4 nunca
   usam um `speciesCode` já atribuído a outra espécie.
+- Wikipedia (ciclo 3b): o item do `raw_wikipedia` com artigo em inglês que tem um dos
+  nomes da espécie (o do eBird, depois o do WikiAves): `exato` pelo nome científico do
+  Wikidata (P225), `ponte` pelo redirecionamento do nome na Wikipedia em inglês. Um nome
+  que só casou pelo redirecionamento da Wikipedia em português não vale para o artigo em
+  inglês (o *Tyto furcata* leva, em português, à suindara europeia). Com mais de um item,
+  vale o do primeiro nome, depois o `exato`, depois o menor Q-id. O `raw_wikipedia` é
+  coletado a partir do registry: numa base nova, `resolve`, `ingest wikipedia` e `resolve`
+  de novo.
 - Sem casamento: chave `null` e `sem_match`.
 
 Determinística, sem rede e sem LLM. O `species_id` e o `criado_em` só são
@@ -48,6 +56,7 @@ from avesrag_builder.db.collections import (
     RAW_CBRO,
     RAW_EBIRD,
     RAW_WIKIAVES,
+    RAW_WIKIPEDIA,
     SPECIES_REGISTRY,
     garantir_indices,
 )
@@ -56,7 +65,7 @@ from avesrag_builder.ingest.wikiaves import COLUNA_EBIRD_BIRDBASE
 
 log = get_logger(__name__)
 
-FONTES: tuple[FonteChave, ...] = ("cbro", "avonet", "birdbase", "ebird")
+FONTES: tuple[FonteChave, ...] = ("cbro", "avonet", "birdbase", "ebird", "wikipedia")
 LOTE = 500
 
 # Ordem da Especificação: BirdLife, IOC, eBird/Clements.
@@ -101,6 +110,8 @@ class Fontes:
     birdbase_ebird: dict[str, str] = field(default_factory=dict)  # _id -> nome eBird/Clements
     taxa: dict[str, Taxon] = field(default_factory=dict)  # sciName -> taxon (só species)
     crosswalk: dict[str, set[str]] = field(default_factory=dict)  # BirdLife -> nomes eBird
+    # nome -> [(qid, tipo)] dos itens do raw_wikipedia com artigo em inglês
+    wikipedia: dict[str, list[tuple[str, MatchTipo]]] = field(default_factory=dict)
 
     def por_codigo(self) -> dict[str, Taxon]:
         return {t.codigo: t for t in self.taxa.values()}
@@ -141,7 +152,30 @@ def carregar_fontes(db: Database) -> Fontes:
         f.taxa[dd["sciName"]] = Taxon(
             dd["speciesCode"], dd["sciName"], dd.get("familySciName"), dd.get("comName")
         )
+
+    for d in db[RAW_WIKIPEDIA].find(
+        {"dados.artigos.en": {"$type": "object"}},
+        {"dados.nomes": 1, "dados.redirecionamento": 1},
+    ):
+        for nome, tipo in nomes_wikipedia_en(d["dados"]):
+            f.wikipedia.setdefault(nome, []).append((d["_id"], tipo))
     return f
+
+
+def nomes_wikipedia_en(dados: dict[str, Any]) -> list[tuple[str, MatchTipo]]:
+    """Os nomes que levam ao artigo em inglês de um item do raw_wikipedia, com o tipo.
+
+    `nomes` junta os nomes do Wikidata (P225) e os que casaram por redirecionamento, que
+    ficam em `redirecionamento` por língua; o de outra língua não leva ao artigo inglês."""
+    redir = dados.get("redirecionamento") or {}
+    por_redir = set(redir.values())
+    saida: list[tuple[str, MatchTipo]] = []
+    for nome in dados.get("nomes") or []:
+        if nome not in por_redir:
+            saida.append((nome, "exato"))
+        elif redir.get("en") == nome:
+            saida.append((nome, "ponte"))
+    return saida
 
 
 def carregar_especies(db: Database) -> list[dict[str, Any]]:
@@ -167,6 +201,15 @@ def _avonet(nome: str, f: Fontes) -> str | None:
         return f"birdlife:{nome}"
     if nome in f.avonet_ebird:
         return f"ebird:{nome}"
+    return None
+
+
+def wikipedia(nomes: list[str], f: Fontes) -> tuple[str, MatchTipo] | None:
+    """O item do raw_wikipedia da espécie: pelo primeiro nome, depois `exato`, depois o id."""
+    for nome in nomes:
+        candidatos = f.wikipedia.get(nome)
+        if candidatos:
+            return min(candidatos, key=lambda c: (c[1] != "exato", c[0]))
     return None
 
 
@@ -225,18 +268,23 @@ def resolver(
 ) -> SpeciesRegistry:
     """Monta o registro de uma espécie; o eBird vem já resolvido (precisa do conjunto)."""
     nome = especie["nome_cientifico"]
+    nomes = [taxon_ebird[0].nome] if taxon_ebird else []
+    wiki = wikipedia([*nomes, nome] if nome not in nomes else nomes, f)
     chaves: dict[str, str | None] = {
         "wikiaves": str(especie["id"]),
         "cbro": f.cbro.get(nome),
         "avonet": _avonet(nome, f),
         "birdbase": _birdbase(nome, f),
         "ebird": taxon_ebird[0].codigo if taxon_ebird else None,
+        "wikipedia": wiki[0] if wiki else None,
     }
     match: dict[str, MatchTipo] = {
         fonte: "sem_match" if chaves[fonte] is None else "exato" for fonte in FONTES
     }
     if taxon_ebird:
         match["ebird"] = taxon_ebird[1]
+    if wiki:
+        match["wikipedia"] = wiki[1]
     return SpeciesRegistry(
         species_id=slug_species_id(nome),
         nome_cientifico=nome,

@@ -27,7 +27,7 @@ from pymongo import InsertOne, ReplaceOne
 from pymongo.database import Database
 
 from avesrag_builder.core.logging import get_logger
-from avesrag_builder.core.models import Atributos, Meta, Prov, Species
+from avesrag_builder.core.models import Atributos, Meta, Prov, Species, rotulo_extracao
 from avesrag_builder.core.regras_ficha import RegrasFicha, regras_ficha_padrao
 from avesrag_builder.core.regras_fusao import RegrasFusao, regras_fusao_padrao
 from avesrag_builder.core.regras_midia import RegrasMidia, regras_midia_padrao
@@ -115,7 +115,8 @@ def carregar(
     }
     extracoes: dict[str, dict[str, dict[str, Any]]] = {}
     for doc in db[SPECIES_EXTRACTIONS].find({"species_id": {"$in": ids}}):
-        extracoes.setdefault(doc["species_id"], {})[doc["prompt"]] = doc
+        rotulo = rotulo_extracao(doc["prompt"], doc.get("fonte") or "wikiaves")
+        extracoes.setdefault(doc["species_id"], {})[rotulo] = doc
 
     corrigidas = {
         d["species_id"]: {ov.caminho_de(k): v for k, v in (d.get("campos") or {}).items()}
@@ -196,6 +197,8 @@ class Ficha:
     descartes: r.Descartes
     # Correções de cor com cores que a extração pôs só na fêmea (caminho, cores), D4.
     curadoria_rever: list[tuple[str, list[str]]] = field(default_factory=list)
+    # O que a Wikipedia completou, confirmou e o que ficou de fora (ciclo 3b).
+    wikipedia: list[r.NotaWikipedia] = field(default_factory=list)
 
 
 def _so_da_femea(atributos: dict[str, Any]) -> tuple[set[str], set[tuple[str, str]]]:
@@ -313,6 +316,7 @@ def montar(
         "grupo": r.grupo(d, vocab, descartes),
         "atividade": r.lista_llm(d, r.B02, "atividade", vocab, descartes),
     }
+    campos, notas = r.completar_com_wikipedia(d, campos, regras, vocab, descartes)
     doc["atributos"] = {nome: usar(f"atributos.{nome}", c) for nome, c in campos.items()}
     rever: list[tuple[str, list[str]]] = []
     if d.overrides:  # a curadoria vence todas as fontes
@@ -321,7 +325,12 @@ def montar(
         descartes.somar(OVERRIDES, len(res.erros))
     doc["_prov"] = prov
     doc["_meta"] = Meta(built_at=agora or datetime.now(UTC))
-    return Ficha(species=Species.model_validate(doc), descartes=descartes, curadoria_rever=rever)
+    return Ficha(
+        species=Species.model_validate(doc),
+        descartes=descartes,
+        curadoria_rever=rever,
+        wikipedia=notas,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -375,6 +384,7 @@ class ResultadoFuse:
     orfas: list[str] = field(default_factory=list)
     relatorio: Path | None = None
     curadoria_rever: int = 0  # correções de cor com cores só da fêmea na extração (D4)
+    wikipedia: Counter[str] = field(default_factory=Counter)  # campo -> espécies completadas
 
     def linhas(self) -> list[str]:
         n = self.escopo
@@ -389,6 +399,9 @@ class ResultadoFuse:
                 f"  {self.curadoria_rever} correção(ões) de cor com cores só da fêmea na extração "
                 "(rever em fuse_curadoria_rever.tsv)"
             )
+        if self.wikipedia:
+            feitos = ", ".join(f"{c} {n}" for c, n in sorted(self.wikipedia.items()))
+            out.append(f"  completado pela Wikipedia (espécies): {feitos} (ver fuse_wikipedia.tsv)")
         out.append("  cobertura:")
         for campo, qtd in self.cobertura.items():
             pct = 100 * qtd / n if n else 0.0
@@ -488,6 +501,21 @@ def _relatorio_curadoria(caminho: Path, fichas: list[Ficha]) -> int:
     return len(linhas)
 
 
+def _relatorio_wikipedia(caminho: Path, fichas: list[Ficha]) -> Counter[str]:
+    """O que a Wikipedia completou, confirmou e o que ficou de fora, por espécie e campo."""
+    completados: Counter[str] = Counter()
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    with caminho.open("w", encoding="utf-8", newline="") as fh:
+        w = csv.writer(fh, delimiter="\t", lineterminator="\n")
+        w.writerow(["species_id", "campo", "acao", "valores"])
+        for f in fichas:
+            for n in f.wikipedia:
+                w.writerow([f.species.species_id, n.campo, n.acao, "; ".join(n.valores)])
+                if n.acao == r.COMPLETOU:
+                    completados[n.campo] += 1
+    return completados
+
+
 def executar(
     db: Database,
     piloto: bool = False,
@@ -539,5 +567,6 @@ def executar(
     res.curadoria_rever = _relatorio_curadoria(
         settings.REPORTS_DIR / "fuse_curadoria_rever.tsv", fichas
     )
+    res.wikipedia = _relatorio_wikipedia(settings.REPORTS_DIR / "fuse_wikipedia.tsv", fichas)
     log.info(res.species.resumo())
     return res

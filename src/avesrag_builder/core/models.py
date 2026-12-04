@@ -28,9 +28,10 @@ from pydantic import (
 SCHEMA_VERSION = "2.0"
 EMBEDDING_DIM = 3072  # text-embedding-3-large
 
-FonteChave = Literal["cbro", "avonet", "birdbase", "ebird"]
-# exato: mesmo nome; ponte: pela correspondência do AVONET (eBird);
-# genero: mesmo epíteto e família equivalente, com outro gênero (eBird).
+FonteChave = Literal["cbro", "avonet", "birdbase", "ebird", "wikipedia"]
+# exato: mesmo nome; ponte: pela correspondência do AVONET (eBird) ou pelo
+# redirecionamento do nome na Wikipedia em inglês; genero: mesmo epíteto e família
+# equivalente, com outro gênero (eBird).
 MatchTipo = Literal["exato", "ponte", "genero", "sem_match"]
 DqStatus = Literal["apta", "incompleta", "bloqueada"]
 # Os três do b03 e a descrição da ilustração (b04, B22), que entra inativa até ser medida.
@@ -134,6 +135,8 @@ class Chaves(MongoModel):
     avonet: str | None = None
     birdbase: str | None = None
     ebird: str | None = None
+    # `_id` do raw_wikipedia ("wikidata:<QID>") do item com artigo em inglês (ciclo 3b).
+    wikipedia: str | None = None
 
 
 class SpeciesRegistry(MongoModel):
@@ -175,10 +178,28 @@ class Validacao(MongoModel):
     erro: str | None = None
 
 
+# Fonte do texto de uma extração: o WikiAves (a de sempre) ou o artigo da Wikipedia em
+# inglês (ciclo 3b, D3: o mesmo prompt, trocando só a fonte).
+FONTE_WIKIAVES = "wikiaves"
+FonteExtracao = Literal["wikiaves", "wikipedia_en"]
+
+
+def rotulo_extracao(prompt: str, fonte: str = FONTE_WIKIAVES) -> str:
+    """`b01_aparencia` no WikiAves; `b01_aparencia@wikipedia_en` em outra fonte."""
+    return prompt if fonte == FONTE_WIKIAVES else f"{prompt}@{fonte}"
+
+
+def id_extracao(species_id: str, prompt: str, fonte: str = FONTE_WIKIAVES) -> str:
+    """`<species_id>:<prompt>` no WikiAves (o id de sempre); `...:<fonte>` nas outras."""
+    base = f"{species_id}:{prompt}"
+    return base if fonte == FONTE_WIKIAVES else f"{base}:{fonte}"
+
+
 class Extraction(MongoModel):
     id: TextoNaoVazio = Field(alias="_id")
     species_id: SpeciesId
     prompt: TextoNaoVazio
+    fonte: FonteExtracao = FONTE_WIKIAVES
     versao: TextoNaoVazio
     modelo: TextoNaoVazio
     input_hash: TextoNaoVazio
@@ -188,9 +209,14 @@ class Extraction(MongoModel):
 
     @model_validator(mode="after")
     def _id_composto(self) -> Extraction:
-        if self.id != f"{self.species_id}:{self.prompt}":
-            raise ValueError(f"_id deve ser '{self.species_id}:{self.prompt}'")
+        esperado = id_extracao(self.species_id, self.prompt, self.fonte)
+        if self.id != esperado:
+            raise ValueError(f"_id deve ser '{esperado}'")
         return self
+
+    @property
+    def rotulo(self) -> str:
+        return rotulo_extracao(self.prompt, self.fonte)
 
 
 LoteStatus = Literal["enviado", "coletado", "falhou"]

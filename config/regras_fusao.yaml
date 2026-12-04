@@ -30,3 +30,16 @@ apta:
   minimos: { tamanho: 1, cores: 1, bico_tipo: 1, ambiente: 1 }
   # Textos do b03 que precisam existir (o texto não fica na ficha).
   textos_b03: [aparencia]
+
+wikipedia:
+  # Ciclo 3b (plano_ciclo3b.md §3.2, decisão de 03/12): a extração do b01 sobre o artigo
+  # da Wikipedia em inglês só completa o que o WikiAves deixou vazio, campo a campo; a
+  # curadoria continua por cima de tudo. Nos campos de lista que o WikiAves preencheu, a
+  # Wikipedia não acrescenta nada: o que ela confirma e o que ficou de fora vão para
+  # reports/fuse_wikipedia.tsv.
+  extracao: b01_aparencia@wikipedia_en
+  completar: [comprimento_cm, cores, cores_por_parte, marcas, cauda, femea]
+  # cores_por_parte: só entram as partes sem cor no WikiAves, e só com uma cor que a ficha
+  # já tem (a íris, as pernas e o bico descritos pela Wikipedia trariam cor nova a `cores`,
+  # que reúne as cores das partes; piloto de 02/12, plano_wikipedia.md §10.3).
+  pares_so_com_cores_da_ficha: true

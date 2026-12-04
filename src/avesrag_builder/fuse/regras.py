@@ -12,12 +12,12 @@ são descartados aqui (`itens_validos`); extrações com `validacao.ok = false`
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from avesrag_builder.core.models import Prov
 from avesrag_builder.core.regras_ficha import RegrasFicha
-from avesrag_builder.core.regras_fusao import RegrasFusao
+from avesrag_builder.core.regras_fusao import RegrasFusao, Wikipedia
 from avesrag_builder.core.regras_midia import RegrasMidia
 from avesrag_builder.core.regras_silhueta import RegrasSilhueta
 from avesrag_builder.core.vocabulario import RegrasBico, Vocabulario
@@ -28,7 +28,16 @@ B02 = "b02_comportamento"
 B03 = "b03_textos_busca"
 
 # Fontes que entram numa união, na ordem em que aparecem no `_prov.fonte`.
-ORDEM_FONTES = ("avonet", "birdalbum", "birdbase", "cbro", "ebird", "ibge", "wikiaves")
+ORDEM_FONTES = (
+    "avonet",
+    "birdalbum",
+    "birdbase",
+    "cbro",
+    "ebird",
+    "ibge",
+    "wikiaves",
+    "wikipedia",
+)
 
 # reference_type do Bird Album -> do que a ilustração partiu.
 REFERENCIA_BIRDALBUM = {"photo": "foto", "reference-board": "quadro", "": "descricao"}
@@ -51,7 +60,8 @@ class DadosEspecie:
     cbro: dict[str, Any] | None = None
     avonet: dict[str, Any] | None = None
     birdbase: dict[str, Any] | None = None
-    extracoes: dict[str, dict[str, Any]] = field(default_factory=dict)  # prompt -> doc
+    # rótulo -> doc: `b01_aparencia` (WikiAves), `b01_aparencia@wikipedia_en` (ciclo 3b)
+    extracoes: dict[str, dict[str, Any]] = field(default_factory=dict)
     ocorrencia: dict[str, Any] | None = None  # doc de species_occurrence
     birdalbum: dict[str, Any] | None = None  # `dados` do raw_birdalbum
     birdalbum_por: str | None = None  # como casou: "ebird" ou "nome"
@@ -496,6 +506,179 @@ def femea(d: DadosEspecie, vocab: Vocabulario, descartes: Descartes) -> Campo | 
     if not valor:
         return None
     return Campo(valor, _prov_llm(d, B01))
+
+
+# ---------------------------------------------------------------------------
+# Wikipedia: só completa (ciclo 3b, §3.2)
+# ---------------------------------------------------------------------------
+
+COMPLETOU = "completou"  # o campo estava vazio no WikiAves e veio da Wikipedia
+CONFIRMOU = "confirmou"  # o WikiAves já tinha o valor, e a Wikipedia também traz
+FICOU_FORA = "ficou_fora"  # a Wikipedia traz, mas o campo já tinha valor do WikiAves
+
+
+@dataclass(frozen=True)
+class NotaWikipedia:
+    """Uma linha do `reports/fuse_wikipedia.tsv`."""
+
+    campo: str
+    acao: str
+    valores: tuple[str, ...]
+
+
+def _da_wikipedia(campo: Campo | None, ext: dict[str, Any], metodo: str = "llm") -> Campo | None:
+    if campo is None:
+        return None
+    return Campo(campo.valor, Prov(fonte="wikipedia", metodo=metodo, ref=ref(ext)))
+
+
+def _pares(campo: Campo | None) -> list[tuple[str, str]]:
+    return [(x["parte"], x["cor"]) for x in (campo.valor if campo else [])]
+
+
+def _rotulos(pares: Iterable[tuple[str, str]]) -> tuple[str, ...]:
+    return tuple(f"{p}:{c}" for p, c in pares)
+
+
+def _comparar_lista(
+    nome: str, wa: Campo | None, wp: Campo | None, notas: list[NotaWikipedia]
+) -> None:
+    if wa is None or wp is None:
+        return
+    ja = set(wa.valor)
+    if iguais := tuple(v for v in wp.valor if v in ja):
+        notas.append(NotaWikipedia(nome, CONFIRMOU, iguais))
+    if fora := tuple(v for v in wp.valor if v not in ja):
+        notas.append(NotaWikipedia(nome, FICOU_FORA, fora))
+
+
+def completar_com_wikipedia(
+    d: DadosEspecie,
+    campos: dict[str, Campo | None],
+    regras: RegrasFusao,
+    vocab: Vocabulario,
+    descartes: Descartes,
+) -> tuple[dict[str, Campo | None], list[NotaWikipedia]]:
+    """Os atributos do WikiAves completados pela extração da Wikipedia, campo a campo.
+
+    Só entra o que o WikiAves deixou vazio (`regras.wikipedia.completar`); nas partes do
+    corpo, só a parte sem cor, e com `pares_so_com_cores_da_ficha`, só com uma cor que a
+    ficha já tem. Sem a regra ou sem extração válida, devolve `campos` como veio. As notas
+    dizem o que a Wikipedia completou, confirmou e o que ficou de fora."""
+    cfg: Wikipedia | None = regras.wikipedia
+    ext = d.extracoes.get(cfg.extracao) if cfg else None
+    if cfg is None or not _utilizavel(ext):
+        return campos, []
+    dw = replace(d, extracoes={B01: ext})
+    dw_descartes = Descartes()
+    wp_pares = cores_por_parte(dw, vocab, dw_descartes)
+    wp = {
+        "comprimento_cm": _da_wikipedia(comprimento_cm(dw, regras, dw_descartes), ext),
+        "cores_por_parte": _da_wikipedia(wp_pares, ext),
+        "cores": _da_wikipedia(cores(dw, wp_pares, vocab, dw_descartes), ext),
+        "marcas": _da_wikipedia(lista_llm(dw, B01, "marcas", vocab, dw_descartes), ext),
+        "cauda": _da_wikipedia(lista_llm(dw, B01, "cauda", vocab, dw_descartes), ext),
+        "femea": _da_wikipedia(femea(dw, vocab, dw_descartes), ext),
+    }
+    descartes.somar(cfg.extracao, dw_descartes.total)
+    saida = dict(campos)
+    notas: list[NotaWikipedia] = []
+    completar = set(cfg.completar)
+
+    # Cores e partes: primeiro as cores (vazias, vêm inteiras com as partes da Wikipedia);
+    # senão, as partes sem cor, só com as cores que a ficha já tem.
+    if "cores" in completar and saida.get("cores") is None and wp["cores"] is not None:
+        saida["cores"] = wp["cores"]
+        notas.append(NotaWikipedia("cores", COMPLETOU, tuple(wp["cores"].valor)))
+        if saida.get("cores_por_parte") is None and wp["cores_por_parte"] is not None:
+            saida["cores_por_parte"] = wp["cores_por_parte"]
+            notas.append(
+                NotaWikipedia("cores_por_parte", COMPLETOU, _rotulos(_pares(wp["cores_por_parte"])))
+            )
+    else:
+        _comparar_lista("cores", campos.get("cores"), wp["cores"], notas)
+        if "cores_por_parte" in completar and wp["cores_por_parte"] is not None:
+            atuais = _pares(saida.get("cores_por_parte"))
+            partes = {p for p, _ in atuais}
+            na_ficha = set((saida.get("cores") or Campo([], Prov(fonte="-"))).valor)
+            novos, fora, iguais = [], [], []
+            for par in _pares(wp["cores_por_parte"]):
+                if par in atuais:
+                    iguais.append(par)
+                elif par[0] not in partes and (
+                    not cfg.pares_so_com_cores_da_ficha or par[1] in na_ficha
+                ):
+                    novos.append(par)
+                else:
+                    fora.append(par)
+            if novos:
+                saida["cores_por_parte"] = _juntar_pares(
+                    saida.get("cores_por_parte"), novos, ext, vocab
+                )
+                notas.append(NotaWikipedia("cores_por_parte", COMPLETOU, _rotulos(novos)))
+                if not cfg.pares_so_com_cores_da_ficha and saida.get("cores") is not None:
+                    todas = [*saida["cores"].valor, *(c for _, c in novos)]
+                    saida["cores"] = Campo(ordenar(vocab, "cores", todas), saida["cores"].prov)
+            if iguais:
+                notas.append(NotaWikipedia("cores_por_parte", CONFIRMOU, _rotulos(iguais)))
+            if fora:
+                notas.append(NotaWikipedia("cores_por_parte", FICOU_FORA, _rotulos(fora)))
+
+    for nome in ("comprimento_cm", "marcas", "cauda", "femea"):
+        if wp[nome] is None:
+            continue
+        if nome in completar and saida.get(nome) is None:
+            saida[nome] = wp[nome]
+            valor = wp[nome].valor
+            notas.append(NotaWikipedia(nome, COMPLETOU, _resumo(valor)))
+        elif nome in ("marcas", "cauda"):
+            _comparar_lista(nome, campos.get(nome), wp[nome], notas)
+        elif nome == "femea":
+            notas.append(NotaWikipedia(nome, FICOU_FORA, _resumo(wp[nome].valor)))
+
+    if saida.get("comprimento_cm") is not None and saida["comprimento_cm"] is not campos.get(
+        "comprimento_cm"
+    ):
+        comp = saida["comprimento_cm"]
+        faixas = regras.tamanho_por_comprimento(comp.valor)
+        saida["tamanho"] = Campo(
+            ordenar(vocab, "tamanho", faixas),
+            Prov(fonte="wikipedia", metodo="comprimento", ref=comp.prov.ref),
+        )
+    return saida, notas
+
+
+def _resumo(valor: Any) -> tuple[str, ...]:
+    """O valor de um campo como texto, para o relatório."""
+    if isinstance(valor, dict):  # femea
+        partes = []
+        for k, v in valor.items():
+            itens = _rotulos(_pares(Campo(v, Prov(fonte="-")))) if k == "cores_por_parte" else v
+            partes.append(f"{k}=" + ", ".join(itens))
+        return tuple(partes)
+    if isinstance(valor, list):
+        return tuple(str(v) for v in valor)
+    return (str(valor),)
+
+
+def _juntar_pares(
+    atual: Campo | None, novos: list[tuple[str, str]], ext: dict[str, Any], vocab: Vocabulario
+) -> Campo:
+    pares = set(_pares(atual)) | set(novos)
+    ordem_parte = {p: i for i, p in enumerate(vocab.partes())}
+    ordem_cor = {c: i for i, c in enumerate(vocab.valores("cores"))}
+    ordenados = sorted(
+        pares, key=lambda pc: (ordem_parte.get(pc[0], 99), ordem_cor.get(pc[1], 99), pc)
+    )
+    if atual is None:
+        prov = Prov(fonte="wikipedia", metodo="llm", ref=ref(ext))
+    else:
+        prov = Prov(
+            fonte=fonte_unida([atual.prov.fonte, "wikipedia"]),
+            metodo="complemento",
+            ref=f"{atual.prov.ref}+{ref(ext)}",
+        )
+    return Campo([{"parte": p, "cor": c} for p, c in ordenados], prov)
 
 
 # ---------------------------------------------------------------------------

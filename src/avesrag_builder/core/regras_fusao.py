@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -48,11 +49,23 @@ class Apta(_Base):
     textos_b03: list[str] = Field(default_factory=list)
 
 
+CampoCompletavel = Literal["comprimento_cm", "cores", "cores_por_parte", "marcas", "cauda", "femea"]
+
+
+class Wikipedia(_Base):
+    """Ciclo 3b: a extração da Wikipedia só completa os campos vazios do WikiAves."""
+
+    extracao: str = Field(pattern=r"^[a-z0-9_]+@[a-z0-9_]+$")  # o rótulo da extração
+    completar: list[CampoCompletavel] = Field(default_factory=list)
+    pares_so_com_cores_da_ficha: bool = True
+
+
 class RegrasFusaoArquivo(_Base):
     versao: str
     tamanho: Tamanho
     comprimento_cm: LimitesComprimento
     apta: Apta
+    wikipedia: Wikipedia | None = None
 
 
 TEXTOS_B03 = ("aparencia", "comportamento_ambiente", "voz_habitos")
@@ -140,6 +153,12 @@ class RegrasFusao:
     @property
     def textos_b03(self) -> list[str]:
         return list(self.arquivo.apta.textos_b03)
+
+    # -- wikipedia ------------------------------------------------------------
+
+    @property
+    def wikipedia(self) -> Wikipedia | None:
+        return self.arquivo.wikipedia
 
 
 def carregar_regras_fusao(path: Path | str, vocabulario: Vocabulario) -> RegrasFusao:
