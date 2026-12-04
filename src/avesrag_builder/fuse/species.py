@@ -52,7 +52,6 @@ from avesrag_builder.db.collections import (
     SPECIES_OCCURRENCE,
     SPECIES_OVERRIDES,
     SPECIES_REGISTRY,
-    SPECIES_RETRIEVAL_DOCS,
     garantir_indices,
 )
 from avesrag_builder.fuse import overrides as ov
@@ -195,6 +194,45 @@ def _primeiro(por_nome: dict[str, dict[str, Any]], nomes: tuple[str, ...]) -> di
 class Ficha:
     species: Species
     descartes: r.Descartes
+    # Correções de cor com cores que a extração pôs só na fêmea (caminho, cores), D4.
+    curadoria_rever: list[tuple[str, list[str]]] = field(default_factory=list)
+
+
+def _so_da_femea(atributos: dict[str, Any]) -> tuple[set[str], set[tuple[str, str]]]:
+    """As cores e os pares (parte, cor) que a extração pôs só na fêmea."""
+    femea = atributos.get("femea") or {}
+    cores = set(femea.get("cores") or []) - set(atributos.get("cores") or [])
+    pares = {(x["parte"], x["cor"]) for x in femea.get("cores_por_parte") or []}
+    pares -= {(x["parte"], x["cor"]) for x in atributos.get("cores_por_parte") or []}
+    return cores, pares
+
+
+def correcoes_de_cor_a_rever(
+    atributos: dict[str, Any], overrides: dict[str, dict[str, Any]]
+) -> list[tuple[str, list[str]]]:
+    """D4 do `plano_ciclo3b.md` (§3.3): a correção de cor vale inteira para a referência.
+
+    As correções de `atributos.cores` e `atributos.cores_por_parte` foram feitas quando a
+    ficha misturava macho e fêmea. Numa espécie que agora tem `femea`, a cor (ou o par) da
+    correção que a extração nova pôs só na fêmea continua na correção (a extração esquece
+    cores do macho, §10.3) e só entra na lista de revisão da curadoria."""
+    if not atributos.get("femea"):
+        return []
+    cores, pares = _so_da_femea(atributos)
+    rever: list[tuple[str, list[str]]] = []
+    entrada = overrides.get("atributos.cores")
+    if cores and entrada and isinstance(entrada.get("valor"), list):
+        achadas = [c for c in entrada["valor"] if c in cores]
+        if achadas:
+            rever.append(("atributos.cores", achadas))
+    entrada = overrides.get("atributos.cores_por_parte")
+    if pares and entrada and isinstance(entrada.get("valor"), list):
+        achados = [x for x in entrada["valor"] if (x.get("parte"), x.get("cor")) in pares]
+        if achados:
+            rever.append(
+                ("atributos.cores_por_parte", [f"{x['parte']}:{x['cor']}" for x in achados])
+            )
+    return rever
 
 
 def montar(
@@ -263,6 +301,7 @@ def montar(
         "cores": r.cores(d, por_parte, vocab, descartes),
         "cores_por_parte": por_parte,
         "marcas": r.lista_llm(d, r.B01, "marcas", vocab, descartes),
+        "femea": r.femea(d, vocab, descartes),
         "bico_tipo": r.bico_tipo(d, familia, bico),
         "bico": r.bico_medido(d, bico),
         "forma": r.forma_medida(d, comprimento, silhueta),
@@ -275,12 +314,14 @@ def montar(
         "atividade": r.lista_llm(d, r.B02, "atividade", vocab, descartes),
     }
     doc["atributos"] = {nome: usar(f"atributos.{nome}", c) for nome, c in campos.items()}
+    rever: list[tuple[str, list[str]]] = []
     if d.overrides:  # a curadoria vence todas as fontes
+        rever = correcoes_de_cor_a_rever(doc["atributos"], d.overrides)
         res = ov.aplicar(doc, prov, d.overrides, vocab, midia_regras, bico)
         descartes.somar(OVERRIDES, len(res.erros))
     doc["_prov"] = prov
     doc["_meta"] = Meta(built_at=agora or datetime.now(UTC))
-    return Ficha(species=Species.model_validate(doc), descartes=descartes)
+    return Ficha(species=Species.model_validate(doc), descartes=descartes, curadoria_rever=rever)
 
 
 # ---------------------------------------------------------------------------
@@ -333,6 +374,7 @@ class ResultadoFuse:
     descartes: Counter[str] = field(default_factory=Counter)  # prompt -> itens descartados
     orfas: list[str] = field(default_factory=list)
     relatorio: Path | None = None
+    curadoria_rever: int = 0  # correções de cor com cores só da fêmea na extração (D4)
 
     def linhas(self) -> list[str]:
         n = self.escopo
@@ -342,6 +384,11 @@ class ResultadoFuse:
             out.append(f"  {self.species.resumo()}")
         if self.erros:
             out.append(f"  {len(self.erros)} espécies com erro (ver o relatório)")
+        if self.curadoria_rever:
+            out.append(
+                f"  {self.curadoria_rever} correção(ões) de cor com cores só da fêmea na extração "
+                "(rever em fuse_curadoria_rever.tsv)"
+            )
         out.append("  cobertura:")
         for campo, qtd in self.cobertura.items():
             pct = 100 * qtd / n if n else 0.0
@@ -426,6 +473,21 @@ def _relatorio(
             w.writerow([sid, 0, *([""] * len(CAMPOS_COM_RESERVA)), "", 0, 0, erro])
 
 
+def _relatorio_curadoria(caminho: Path, fichas: list[Ficha]) -> int:
+    """As correções de cor com cores que a extração pôs só na fêmea, para rever (D4)."""
+    linhas = [
+        (f.species.species_id, campo, ", ".join(cores))
+        for f in fichas
+        for campo, cores in f.curadoria_rever
+    ]
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    with caminho.open("w", encoding="utf-8", newline="") as fh:
+        w = csv.writer(fh, delimiter="\t", lineterminator="\n")
+        w.writerow(["species_id", "caminho", "so_da_femea_na_extracao"])
+        w.writerows(linhas)
+    return len(linhas)
+
+
 def executar(
     db: Database,
     piloto: bool = False,
@@ -474,56 +536,8 @@ def executar(
     )
     res.relatorio = settings.REPORTS_DIR / "fuse.tsv"
     _relatorio(res.relatorio, fichas, res.erros, res)
+    res.curadoria_rever = _relatorio_curadoria(
+        settings.REPORTS_DIR / "fuse_curadoria_rever.tsv", fichas
+    )
     log.info(res.species.resumo())
     return res
-
-
-def refundir_uma(
-    db: Database,
-    species_id: str,
-    settings: Settings | None = None,
-    vocab: Vocabulario | None = None,
-    bico: RegrasBico | None = None,
-    regras: RegrasFusao | None = None,
-    midia_regras: RegrasMidia | None = None,
-    ficha_regras: RegrasFicha | None = None,
-) -> Ficha:
-    """Refaz a ficha de uma espécie (com as correções manuais de agora) e a grava.
-
-    Usado pela curadoria: aplicar ou reverter uma correção sem rodar o `fuse` inteiro.
-    Mantém o `dq_status` (só valores do vocabulário mudam) e atualiza os `filtros` dos
-    documentos de busca da espécie, sem tocar nos embeddings. Levanta `ValueError` se a
-    espécie não está no registry.
-    """
-    settings = settings or get_settings()
-    vocab = vocab or vocabulario_padrao()
-    bico = bico or regras_bico_padrao()
-    regras = regras or regras_fusao_padrao()
-    midia_regras = midia_regras or regras_midia_padrao()
-    ficha_regras = ficha_regras or regras_ficha_padrao()
-    ocorrencia = db[SPECIES_OCCURRENCE].find_one({"species_id": species_id}, {"_id": 0})
-    try:
-        d = carregar(db, [species_id], {species_id: ocorrencia} if ocorrencia else {})[0]
-    except IndexError:
-        raise ValueError(f"{species_id!r} não está no registry") from None
-    antiga = db[SPECIES].find_one({"species_id": species_id}, {"_meta.dq_status": 1})
-    status = ((antiga or {}).get("_meta") or {}).get("dq_status")
-    ficha = montar(
-        d,
-        vocab,
-        bico,
-        regras,
-        datetime.now(UTC),
-        (settings.BIRDALBUM_REPO, settings.BIRDALBUM_REF),
-        midia_regras,
-        ficha_regras,
-    )
-    gravar(db, [ficha.species])
-    if status:
-        db[SPECIES].update_one({"species_id": species_id}, {"$set": {"_meta.dq_status": status}})
-    from avesrag_builder.docs.montar import filtros
-
-    db[SPECIES_RETRIEVAL_DOCS].update_many(
-        {"species_id": species_id}, {"$set": {"filtros": filtros(ficha.species.to_mongo())}}
-    )
-    return ficha

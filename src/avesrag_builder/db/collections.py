@@ -66,18 +66,6 @@ RAW_COLLECTIONS = (
     RAW_WIKIPEDIA,
 )
 
-# Escritas pelo builder, na ordem do pipeline.
-BUILDER_COLLECTIONS = (
-    *RAW_COLLECTIONS,
-    SPECIES_REGISTRY,
-    SPECIES_EXTRACTIONS,
-    SPECIES_OCCURRENCE,
-    SPECIES,
-    SPECIES_RETRIEVAL_DOCS,
-    SPECIES_IMAGE_DESCRIPTIONS,
-    WIKIPEDIA_TRADUCOES,
-)
-
 # Collections com um doc por espécie: `_id` é ObjectId e o slug fica em `species_id`.
 POR_ESPECIE = (SPECIES_REGISTRY, SPECIES_OCCURRENCE, SPECIES, SPECIES_OVERRIDES)
 

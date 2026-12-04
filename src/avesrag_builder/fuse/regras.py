@@ -429,8 +429,11 @@ def tamanho(
     return Campo(ordenar(vocab, "tamanho", faixas), Prov(fonte=fonte, metodo="massa"))
 
 
-def cores_por_parte(d: DadosEspecie, vocab: Vocabulario, descartes: Descartes) -> Campo | None:
-    itens, descartados = itens_validos(d.extracoes.get(B01), "cores_por_parte")
+def cores_por_parte(
+    d: DadosEspecie, vocab: Vocabulario, descartes: Descartes, prefixo: str = ""
+) -> Campo | None:
+    """Os pares (parte, cor) do b01; com `prefixo="femea_"`, os da fêmea."""
+    itens, descartados = itens_validos(d.extracoes.get(B01), f"{prefixo}cores_por_parte")
     descartes.somar(B01, descartados)
     pares = {(it["parte"], it["cor"]) for it in itens if it.get("parte") and it.get("cor")}
     if not pares:
@@ -445,10 +448,14 @@ def cores_por_parte(d: DadosEspecie, vocab: Vocabulario, descartes: Descartes) -
 
 
 def cores(
-    d: DadosEspecie, por_parte: Campo | None, vocab: Vocabulario, descartes: Descartes
+    d: DadosEspecie,
+    por_parte: Campo | None,
+    vocab: Vocabulario,
+    descartes: Descartes,
+    prefixo: str = "",
 ) -> Campo | None:
-    """Cores do b01 mais toda cor que aparece em `cores_por_parte`."""
-    valores = _valores_llm(d, B01, "cores", descartes)
+    """Cores do b01 mais toda cor que aparece em `cores_por_parte` (da mesma plumagem)."""
+    valores = _valores_llm(d, B01, f"{prefixo}cores", descartes)
     if por_parte is not None:
         valores += [item["cor"] for item in por_parte.valor]
     if not valores:
@@ -457,13 +464,38 @@ def cores(
 
 
 def lista_llm(
-    d: DadosEspecie, prompt: str, atributo: str, vocab: Vocabulario, descartes: Descartes
+    d: DadosEspecie,
+    prompt: str,
+    atributo: str,
+    vocab: Vocabulario,
+    descartes: Descartes,
+    prefixo: str = "",
 ) -> Campo | None:
     """Atributo que só vem do LLM (`marcas`, `cauda`, `o_que_fazia`, `atividade`)."""
-    valores = _valores_llm(d, prompt, atributo, descartes)
+    valores = _valores_llm(d, prompt, f"{prefixo}{atributo}", descartes)
     if not valores:
         return None
     return Campo(ordenar(vocab, atributo, valores), _prov_llm(d, prompt))
+
+
+PREFIXO_FEMEA = "femea_"  # o mesmo de `extract/contratos.py`
+
+
+def femea(d: DadosEspecie, vocab: Vocabulario, descartes: Descartes) -> Campo | None:
+    """`atributos.femea`: a plumagem da fêmea, quando o b01 (3.0) a separou (B19).
+
+    Só existe se o texto disse que a fêmea difere do macho; a referência fica nos campos
+    de cor de `atributos`. As extrações antigas (2.0) não têm os campos `femea_*`."""
+    por_parte = cores_por_parte(d, vocab, descartes, PREFIXO_FEMEA)
+    plumagem = {
+        "cores": cores(d, por_parte, vocab, descartes, PREFIXO_FEMEA),
+        "cores_por_parte": por_parte,
+        "marcas": lista_llm(d, B01, "marcas", vocab, descartes, PREFIXO_FEMEA),
+    }
+    valor = {k: c.valor for k, c in plumagem.items() if c is not None}
+    if not valor:
+        return None
+    return Campo(valor, _prov_llm(d, B01))
 
 
 # ---------------------------------------------------------------------------

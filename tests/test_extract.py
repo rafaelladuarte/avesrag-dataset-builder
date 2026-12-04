@@ -41,7 +41,10 @@ def settings():
 
 
 def _b01(**campos):
-    base = dict.fromkeys(["comprimento_cm", "cores", "cores_por_parte", "marcas", "cauda"])
+    base = dict.fromkeys(
+        ["comprimento_cm", "cores", "cores_por_parte", "marcas", "cauda"]
+        + ["femea_cores", "femea_cores_por_parte", "femea_marcas"]
+    )
     return json.dumps({**base, **campos})
 
 

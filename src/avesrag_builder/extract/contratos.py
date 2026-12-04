@@ -1,7 +1,9 @@
 """Contratos de saída dos prompts b01–b04, gerados do `vocabulario.yaml` (b01 e b02).
 
 Cada atributo vira uma chave com uma lista de `{valor, evidencia}` (em
-`cores_por_parte`, `{parte, cor, evidencia}`) ou `null`. Os valores são `Literal`
+`cores_por_parte`, `{parte, cor, evidencia}`) ou `null`. No b01 (3.0), os atributos de
+plumagem aparecem duas vezes: o da referência (macho adulto ou plumagem única) e o
+`femea_<atributo>`, preenchido só quando o texto diz que a fêmea difere (B19). Os valores são `Literal`
 do vocabulário, então o JSON Schema estrito enviado ao LLM já os traz como
 `enum` e a validação Pydantic confere de novo (Modelo de Dados > Contratos do builder).
 """
@@ -14,7 +16,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
-from avesrag_builder.core.models import TextoNaoVazio
+from avesrag_builder.core.models import ATRIBUTOS_DE_PLUMAGEM, TextoNaoVazio
 from avesrag_builder.core.vocabulario import ATRIBUTO_CORES_POR_PARTE, Vocabulario
 
 DOMINIOS_B03 = ("aparencia", "comportamento_ambiente", "voz_habitos")
@@ -22,6 +24,8 @@ DOMINIOS_B03 = ("aparencia", "comportamento_ambiente", "voz_habitos")
 LIMITE_TEXTO_B03 = 700
 # Descrição visual pela ilustração (b04): uma frase curta.
 LIMITES_DESCRICAO_B04 = (20, 500)
+# Prefixo dos campos da plumagem da fêmea na saída do b01 (`femea_cores`, ...).
+PREFIXO_FEMEA = "femea_"
 # Palavras-chave de JSON Schema que o modo estrito não aceita ou que não interessam
 # ao modelo (a validação Pydantic cuida delas depois).
 _CHAVES_FORA_DO_ESTRITO = {"default", "minLength", "maxLength", "minItems", "maxItems", "title"}
@@ -52,13 +56,14 @@ def _nome_classe(atributo: str) -> str:
 
 
 def _modelo_item(atributo: str, voc: Vocabulario) -> type[BaseModel]:
-    if atributo == ATRIBUTO_CORES_POR_PARTE:
+    base = atributo.removeprefix(PREFIXO_FEMEA)  # os valores da fêmea são os mesmos
+    if base == ATRIBUTO_CORES_POR_PARTE:
         campos: dict[str, Any] = {
             "parte": (_literal(voc.partes()), ...),
             "cor": (_literal(voc.valores(voc.arquivo.cores_por_parte.cor)), ...),
         }
     else:
-        campos = {"valor": (_literal(voc.valores(atributo)), ...)}
+        campos = {"valor": (_literal(voc.valores(base)), ...)}
     # O valor vem antes da evidência: é a ordem em que o modelo escreve.
     campos["evidencia"] = (TextoNaoVazio, ...)
     return create_model(_nome_classe(atributo), __base__=_Base, **campos)
@@ -138,9 +143,16 @@ class B05Traducao(_Base):
     secoes: list[TrechoTraduzido] = Field(min_length=1)
 
 
+def com_femea(atributos: list[str]) -> list[str]:
+    """Os atributos do prompt mais o `femea_<atributo>` de cada atributo de plumagem."""
+    return [*atributos, *(PREFIXO_FEMEA + a for a in atributos if a in ATRIBUTOS_DE_PLUMAGEM)]
+
+
 # Nome do schema no YAML do prompt -> construtor do contrato (atributos do prompt, vocabulário).
 CONSTRUTORES: dict[str, Callable[[list[str], Vocabulario], type[BaseModel]]] = {
-    "B01Aparencia": lambda attrs, voc: contrato_atributos("B01Aparencia", attrs, voc, True),
+    "B01Aparencia": lambda attrs, voc: contrato_atributos(
+        "B01Aparencia", com_femea(attrs), voc, True
+    ),
     "B02Comportamento": lambda attrs, voc: contrato_atributos(
         "B02Comportamento", attrs, voc, False
     ),

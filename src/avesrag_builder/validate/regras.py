@@ -66,30 +66,38 @@ def campos_preenchidos(doc: dict[str, Any]) -> set[str]:
     return caminhos
 
 
-def _categoricos(doc: dict[str, Any], vocab: Vocabulario) -> list[str]:
+def _categoricos_de(atributos: dict[str, Any], vocab: Vocabulario, prefixo: str) -> list[str]:
+    """Os valores de lista no vocabulário e os pares de `cores_por_parte` (uma plumagem)."""
     erros = []
-    atributos = doc.get("atributos") or {}
     for nome, valor in atributos.items():
         if (
-            nome in ("comprimento_cm", "cores_por_parte", "bico", "forma", "silhueta")
+            nome in ("comprimento_cm", "cores_por_parte", "bico", "forma", "silhueta", "femea")
             or valor is None
         ):
             continue
         if nome not in vocab.atributos:
-            erros.append(f"atributos.{nome}: atributo fora do vocabulário")
+            erros.append(f"{prefixo}.{nome}: atributo fora do vocabulário")
             continue
         for v in valor if isinstance(valor, list) else [valor]:
             if not vocab.contem(nome, v):
-                erros.append(f"atributos.{nome}: {v!r} não está no vocabulário")
+                erros.append(f"{prefixo}.{nome}: {v!r} não está no vocabulário")
     partes = set(vocab.partes())
     cor = vocab.arquivo.cores_por_parte.cor
     for item in atributos.get("cores_por_parte") or []:
         if item.get("parte") not in partes:
             erros.append(
-                f"atributos.cores_por_parte: parte {item.get('parte')!r} fora do vocabulário"
+                f"{prefixo}.cores_por_parte: parte {item.get('parte')!r} fora do vocabulário"
             )
         if not vocab.contem(cor, item.get("cor") or ""):
-            erros.append(f"atributos.cores_por_parte: cor {item.get('cor')!r} fora do vocabulário")
+            erros.append(f"{prefixo}.cores_por_parte: cor {item.get('cor')!r} fora do vocabulário")
+    return erros
+
+
+def _categoricos(doc: dict[str, Any], vocab: Vocabulario) -> list[str]:
+    atributos = doc.get("atributos") or {}
+    erros = _categoricos_de(atributos, vocab, "atributos")
+    if atributos.get("femea"):  # a plumagem da fêmea (B19) passa pelas mesmas regras
+        erros += _categoricos_de(atributos["femea"], vocab, "atributos.femea")
     iucn = doc.get("iucn")
     if iucn is not None and not vocab.contem("iucn", iucn):
         erros.append(f"iucn: {iucn!r} não está no vocabulário")

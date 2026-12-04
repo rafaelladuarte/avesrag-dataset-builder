@@ -20,12 +20,10 @@ from avesrag_builder.core.models import Atributos
 
 DOMINIOS = ("aparencia", "comportamento_ambiente", "voz_habitos")
 DOMINIO_IMAGEM = "descricao_imagem"
-# Domínios gravados com `ativo: false` (a busca os ignora por padrão).
-DOMINIOS_INATIVOS = frozenset({DOMINIO_IMAGEM})
 
 # Atributos da ficha que não viram filtro: o número, a lista de pares (parte, cor) e os
-# objetos medidos (bico, forma) e a silhueta do retrato (fora do vocabulário), que o índice não consegue filtrar como valor simples.
-FORA_DOS_FILTROS = ("comprimento_cm", "cores_por_parte", "bico", "forma", "silhueta")
+# objetos medidos (bico, forma) e a silhueta do retrato (fora do vocabulário), que o índice não consegue filtrar como valor simples; a fêmea (B19) entra pela união em `filtros`.
+FORA_DOS_FILTROS = ("comprimento_cm", "cores_por_parte", "bico", "forma", "silhueta", "femea")
 CHAVES_FILTRO = (
     *(nome for nome in Atributos.model_fields if nome not in FORA_DOS_FILTROS),
     "familia",
@@ -50,8 +48,14 @@ class DocEsperado:
 
 
 def filtros(ficha: dict[str, Any]) -> dict[str, Any]:
+    """Os atributos de filtro da ficha. As cores e as marcas são a união das duas plumagens
+    (B19): um filtro por cor não pode deixar de fora quem descreveu a fêmea."""
     atributos = ficha.get("atributos") or {}
     out = {k: atributos[k] for k in CHAVES_FILTRO if atributos.get(k)}
+    femea = atributos.get("femea") or {}
+    for nome in ("cores", "marcas"):
+        if femea.get(nome):
+            out[nome] = list(dict.fromkeys([*(out.get(nome) or []), *femea[nome]]))
     familia = (ficha.get("taxonomia") or {}).get("familia")
     if familia:
         out["familia"] = familia

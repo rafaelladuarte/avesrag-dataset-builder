@@ -30,8 +30,11 @@ def b02(voc):
     return contrato("B02Comportamento", B02_ATRIBUTOS, voc)
 
 
+B01_FEMEA = ["femea_cores", "femea_cores_por_parte", "femea_marcas"]
+
+
 def _b01(**campos):
-    base = dict.fromkeys(["comprimento_cm", *B01_ATRIBUTOS])
+    base = dict.fromkeys(["comprimento_cm", *B01_ATRIBUTOS, *B01_FEMEA])
     return {**base, **campos}
 
 
@@ -67,6 +70,16 @@ class TestSchemaEstrito:
         assert defs["ItemCores"]["properties"]["valor"]["enum"] == voc.valores("cores")
         assert defs["ItemCoresPorParte"]["properties"]["parte"]["enum"] == voc.partes()
         assert list(defs["ItemMarcas"]["properties"]) == ["valor", "evidencia"]
+
+    def test_b01_tem_a_plumagem_da_femea(self, b01, voc):
+        props = schema_estrito(b01)["schema"]["properties"]
+        assert list(props) == ["comprimento_cm", *B01_ATRIBUTOS, *B01_FEMEA]
+        defs = schema_estrito(b01)["schema"]["$defs"]
+        assert defs["ItemFemeaCores"]["properties"]["valor"]["enum"] == voc.valores("cores")
+        assert defs["ItemFemeaCoresPorParte"]["properties"]["parte"]["enum"] == voc.partes()
+
+    def test_b02_nao_tem_femea(self, b02):
+        assert not any(c.startswith("femea_") for c in schema_estrito(b02)["schema"]["properties"])
 
     def test_campos_aceitam_null(self, b02):
         props = schema_estrito(b02)["schema"]["properties"]
