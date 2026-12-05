@@ -153,3 +153,27 @@ class TestFiltros:
     def test_so_a_femea_tem_marca(self):
         f = filtros({"atributos": {"cores": ["preto"], "femea": {"marcas": ["listrado"]}}})
         assert f == {"cores": ["preto"], "marcas": ["listrado"]}
+
+
+def test_relatorio_da_curadoria_mantem_a_decisao_da_linha_igual(tmp_path):
+    from types import SimpleNamespace
+
+    from avesrag_builder.fuse.species import _relatorio_curadoria
+
+    arquivo = tmp_path / "fuse_curadoria_rever.tsv"
+    arquivo.write_text(
+        "species_id\tcaminho\tso_da_femea_na_extracao\trevisado\tobservacao\n"
+        "sp_a\tatributos.cores\tmarrom\tmanter\tconferido\n"
+        "sp_b\tatributos.cores\tbege\ttirar\t\n",
+        encoding="utf-8",
+    )
+
+    def ficha(sid, cores):
+        return SimpleNamespace(
+            species=SimpleNamespace(species_id=sid), curadoria_rever=[("atributos.cores", cores)]
+        )
+
+    assert _relatorio_curadoria(arquivo, [ficha("sp_a", ["marrom"]), ficha("sp_b", ["preto"])]) == 2
+    linhas = arquivo.read_text(encoding="utf-8").splitlines()
+    assert linhas[1] == "sp_a\tatributos.cores\tmarrom\tmanter\tconferido"
+    assert linhas[2] == "sp_b\tatributos.cores\tpreto\t\t"

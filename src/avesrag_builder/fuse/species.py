@@ -486,8 +486,30 @@ def _relatorio(
             w.writerow([sid, 0, *([""] * len(CAMPOS_COM_RESERVA)), "", 0, 0, erro])
 
 
+COLUNAS_REVISAO = ("revisado", "observacao")
+
+
+def _revisoes_anteriores(caminho: Path) -> dict[tuple[str, ...], list[str]]:
+    """As colunas de revisão já preenchidas no relatório, pela linha (espécie, campo, cores)."""
+    if not caminho.exists():
+        return {}
+    with caminho.open(encoding="utf-8", newline="") as fh:
+        linhas = list(csv.DictReader(fh, delimiter="\t"))
+    return {
+        (r["species_id"], r["caminho"], r["so_da_femea_na_extracao"]): [
+            r.get(c) or "" for c in COLUNAS_REVISAO
+        ]
+        for r in linhas
+        if any(r.get(c) for c in COLUNAS_REVISAO)
+    }
+
+
 def _relatorio_curadoria(caminho: Path, fichas: list[Ficha]) -> int:
-    """As correções de cor com cores que a extração pôs só na fêmea, para rever (D4)."""
+    """As correções de cor com cores que a extração pôs só na fêmea, para rever (D4).
+
+    A decisão da revisão (`revisado`, `observacao`) continua na linha que não mudou; uma linha
+    com outras cores volta sem decisão."""
+    anteriores = _revisoes_anteriores(caminho)
     linhas = [
         (f.species.species_id, campo, ", ".join(cores))
         for f in fichas
@@ -496,8 +518,9 @@ def _relatorio_curadoria(caminho: Path, fichas: list[Ficha]) -> int:
     caminho.parent.mkdir(parents=True, exist_ok=True)
     with caminho.open("w", encoding="utf-8", newline="") as fh:
         w = csv.writer(fh, delimiter="\t", lineterminator="\n")
-        w.writerow(["species_id", "caminho", "so_da_femea_na_extracao"])
-        w.writerows(linhas)
+        w.writerow(["species_id", "caminho", "so_da_femea_na_extracao", *COLUNAS_REVISAO])
+        for linha in linhas:
+            w.writerow([*linha, *anteriores.get(linha, ["", ""])])
     return len(linhas)
 
 

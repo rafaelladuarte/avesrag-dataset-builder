@@ -57,6 +57,11 @@ class TestValidar:
             ("perfil.dieta", "x" * 41),
             ("descricao", ""),
             ("descricao", "x" * 1501),
+            ("atributos.femea", {}),
+            ("atributos.femea", ["marrom"]),
+            ("atributos.femea", {"cores": ["fucsia"]}),
+            ("atributos.femea", {"cauda": ["longa"]}),
+            ("atributos.femea", {"cores": None, "marcas": None}),
         ],
     )
     def test_recusa_o_que_nao_vale(self, vocab, caminho, valor):
@@ -83,6 +88,32 @@ class TestValidar:
         assert ov.validar_valor("atributos.marcas", None, vocab) is None
         with pytest.raises(ov.OverrideInvalido):
             ov.validar_valor("nomes.pt", None, vocab)  # mesmo para remover, o caminho tem de valer
+
+
+class TestPlumagem:
+    def test_valida_cada_campo_e_ordena(self, vocab):
+        valor = {
+            "cores": ["marrom", "preto", "marrom"],
+            "cores_por_parte": [{"parte": "cabeca", "cor": "marrom"}],
+        }
+        assert ov.validar_valor("atributos.femea", valor, vocab) == {
+            "cores": ["preto", "marrom"],
+            "cores_por_parte": [{"parte": "cabeca", "cor": "marrom"}],
+        }
+
+    def test_remover_tira_a_femea_e_a_origem(self, vocab):
+        doc = {"atributos": {"cores": ["azul"], "femea": {"cores": ["verde"]}}}
+        prov = {"atributos.femea": Prov(fonte="wikipedia", metodo="llm")}
+        res = ov.aplicar(doc, prov, {"atributos.femea": entrada(None)}, vocab)
+        assert "femea" not in doc["atributos"] and "atributos.femea" not in prov
+        assert res.aplicados == ["atributos.femea"]
+
+    def test_definir_troca_a_plumagem_inteira(self, vocab):
+        doc = {"atributos": {"femea": {"cores": ["verde"], "marcas": ["mascara"]}}}
+        prov: dict[str, Prov] = {}
+        ov.aplicar(doc, prov, {"atributos.femea": entrada({"cores": ["marrom"]})}, vocab)
+        assert doc["atributos"]["femea"] == {"cores": ["marrom"]}
+        assert prov["atributos.femea"].fonte == "manual"
 
 
 class TestAplicar:
