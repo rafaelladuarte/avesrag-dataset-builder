@@ -32,7 +32,8 @@ FonteChave = Literal["cbro", "avonet", "birdbase", "ebird", "wikipedia"]
 # exato: mesmo nome; ponte: pela correspondência do AVONET (eBird) ou pelo
 # redirecionamento do nome na Wikipedia em inglês; genero: mesmo epíteto e família
 # equivalente, com outro gênero (eBird).
-MatchTipo = Literal["exato", "ponte", "genero", "sem_match"]
+# `sinonimo`: pela tabela de `config/sinonimos.yaml` (B1), só no eBird.
+MatchTipo = Literal["exato", "ponte", "genero", "sinonimo", "sem_match"]
 DqStatus = Literal["apta", "incompleta", "bloqueada"]
 # Os três do b03 e a descrição da ilustração (b04, B22), que entra inativa até ser medida.
 Dominio = Literal["aparencia", "comportamento_ambiente", "voz_habitos", "descricao_imagem"]

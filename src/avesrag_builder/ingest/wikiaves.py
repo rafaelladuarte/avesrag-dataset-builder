@@ -10,7 +10,7 @@ Um documento por espécie, com o id do WikiAves (`s=<id>` dos links de mídia):
 1. Baixa a lista completa (uma página) e grava a parte "lista" de todas as
    espécies, mantendo a "pagina" já coletada.
 2. Baixa as páginas das espécies escolhidas: todas, ou só as do piloto
-   (`--piloto`: espécies com registro no eBird em PILOTO_MUNICIPIO_IBGE).
+   (`--piloto`: espécies com registro no eBird nos municípios de `config/escopo.yaml`).
    Páginas já coletadas são puladas, a menos de `--refazer`; `--limite N`
    para depois de N páginas. Grava a cada 20 páginas, para não perder o
    progresso se o processo cair.
@@ -27,6 +27,7 @@ from typing import Any
 from playwright.sync_api import sync_playwright
 from pymongo.database import Database
 
+from avesrag_builder.core.escopo import sinonimos_padrao
 from avesrag_builder.core.logging import get_logger
 from avesrag_builder.core.settings import Settings, get_settings
 from avesrag_builder.db.collections import RAW_AVONET, RAW_BIRDBASE, RAW_EBIRD, RAW_WIKIAVES
@@ -60,14 +61,13 @@ COLUNA_EBIRD_BIRDBASE = "eBird/Clements (V2024b)"
 # ---------------------------------------------------------------------------
 
 
-def nomes_ebird_do_municipio(db: Database, geocodigo: str) -> list[str]:
-    """Nomes científicos (eBird) das espécies registradas no município."""
-    municipio = db[RAW_EBIRD].find_one({"_id": f"municipio:{geocodigo}"})
-    if not municipio or not municipio["dados"].get("especies"):
-        raise ValueError(
-            f"raw_ebird não tem a lista do município {geocodigo}: rode `ingest ebird --piloto` antes"
-        )
-    codigos = municipio["dados"]["especies"]
+def nomes_ebird_do_escopo(db: Database, geocodigos: list[str] | None = None) -> list[str]:
+    """Nomes científicos (eBird) das espécies registradas nos municípios do escopo."""
+    from avesrag_builder.resolve.registry import codigos_do_escopo  # o registry importa daqui
+
+    codigos = codigos_do_escopo(db, geocodigos)
+    if not codigos:
+        raise ValueError("as listas do eBird do escopo estão vazias: rode `ingest ebird --piloto`")
     taxa = db[RAW_EBIRD].find(
         {"_id": {"$in": [f"taxon:{c}" for c in codigos]}, "dados.category": "species"},
         {"dados.sciName": 1},
@@ -199,7 +199,7 @@ def ingerir(
     col = db[RAW_WIKIAVES]
 
     if piloto:  # falha cedo, antes de abrir o navegador
-        nomes_ebird = nomes_ebird_do_municipio(db, settings.PILOTO_MUNICIPIO_IBGE)
+        nomes_ebird = nomes_ebird_do_escopo(db)
 
     with sync_playwright() as p:
         browser, context = criar_browser_stealth(p)
@@ -225,7 +225,11 @@ def ingerir(
                 escolhidas, sem_casamento = selecionar_piloto(
                     nomes_ebird,
                     {linha["nome_cientifico"] for linha in linhas},
-                    [("birdbase", ponte_birdbase(db)), ("avonet", ponte_avonet(db))],
+                    [
+                        ("sinonimo", sinonimos_padrao().ebird_para_wikiaves()),
+                        ("birdbase", ponte_birdbase(db)),
+                        ("avonet", ponte_avonet(db)),
+                    ],
                 )
                 por_tipo: dict[str, int] = {}
                 for como in escolhidas.values():

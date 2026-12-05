@@ -9,7 +9,8 @@ Dois tipos de documento, separados pelo prefixo do `_id`:
   IBGE (nome exato ou fuzzy) e a lista de espécies já registradas nela
   (`/product/spplist/<região>`), como a API devolve.
 
-Com `--piloto`, só o município de PILOTO_MUNICIPIO_IBGE (3 chamadas à API).
+Com `--piloto`, só os municípios de `config/escopo.yaml` (uma chamada por município, mais a
+taxonomia e as regiões de cada UF).
 Sem ele, todos os 5.572 municípios (cerca de 1 a 2 horas); os já gravados
 são pulados, a menos que `--refazer` seja usado.
 """
@@ -24,6 +25,7 @@ import requests
 from pymongo.database import Database
 from rapidfuzz import fuzz, process
 
+from avesrag_builder.core.escopo import escopo_padrao
 from avesrag_builder.core.logging import get_logger
 from avesrag_builder.core.settings import Settings, get_settings
 from avesrag_builder.core.texto import normalizar_termo
@@ -194,11 +196,11 @@ def ingerir(
     # 2. Municípios
     municipios = municipios_ibge(settings)
     if piloto:
-        municipios = [m for m in municipios if m["geocodigo"] == settings.PILOTO_MUNICIPIO_IBGE]
-        if not municipios:
-            raise ValueError(
-                f"PILOTO_MUNICIPIO_IBGE={settings.PILOTO_MUNICIPIO_IBGE} não está no IBGE"
-            )
+        escopo = escopo_padrao(settings).geocodigos
+        municipios = [m for m in municipios if m["geocodigo"] in set(escopo)]
+        faltam = sorted(set(escopo) - {m["geocodigo"] for m in municipios})
+        if faltam:
+            raise ValueError(f"municípios do config/escopo.yaml fora do IBGE: {faltam}")
     elif not refazer:
         ja_gravados = {
             d["_id"].removeprefix(PREFIXO_MUNICIPIO)

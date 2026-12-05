@@ -29,6 +29,7 @@ from avesrag_builder.db.collections import (
 from avesrag_builder.fuse import species as fuse
 from avesrag_builder.ocorrencia import pipeline as ocorrencia
 from avesrag_builder.validate import pipeline as validate
+from tests.integration.conftest import escrever_escopo
 
 pytestmark = pytest.mark.integration
 
@@ -59,7 +60,7 @@ def _item(valor):
 @pytest.fixture
 def settings(tmp_path, monkeypatch):
     monkeypatch.setenv("REPORTS_DIR", str(tmp_path))
-    monkeypatch.setenv("PILOTO_MUNICIPIO_IBGE", PILOTO)
+    monkeypatch.setenv("ESCOPO_YAML", str(escrever_escopo(tmp_path, PILOTO)))
     get_settings.cache_clear()
     return get_settings()
 
@@ -260,7 +261,7 @@ def test_fuse_e_validate_do_piloto(db, settings):
     status = {d["species_id"]: d["_meta"]["dq_status"] for d in db[SPECIES].find()}
     assert status == {"sp_pitangus_sulphuratus": "apta", "sp_volatinia_jacarina": "incompleta"}
     tsv = (settings.REPORTS_DIR / "validate.tsv").read_text()
-    assert "sp_volatinia_jacarina\tincompleta\tcores (0 de 2); b03.aparencia" in tsv
+    assert "sp_volatinia_jacarina\tincompleta\tcores; b03.aparencia" in tsv
 
 
 def test_segunda_execucao_nao_grava(db, settings):

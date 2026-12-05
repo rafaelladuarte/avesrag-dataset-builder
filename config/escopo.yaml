@@ -1,0 +1,49 @@
+# Escopo do piloto (ciclo 3b, B23, D5): os municípios cujas listas do eBird definem as
+# espécies da base (`especies_do_piloto`: a união das listas). São os 35 municípios das
+# 4 microrregiões do IBGE do Triângulo Mineiro (Uberlândia, Uberaba, Frutal e Ituiutaba, na
+# mesorregião Triângulo Mineiro/Alto Paranaíba), conferidos em `raw_ibge_regioes` em 03/12.
+# Antes do ciclo 3b o piloto era só Uberlândia (`PILOTO_MUNICIPIO_IBGE=3170206`).
+# Mudar a lista muda a base: rode `ingest ebird --piloto`, `resolve` e o pipeline das novas.
+versao: "1.0"
+nome: Triângulo Mineiro
+uf: MG
+municipios:
+  # microrregião Uberlândia
+  - {geocodigo: "3103504", nome: Araguari, microrregiao: Uberlândia}
+  - {geocodigo: "3103751", nome: Araporã, microrregiao: Uberlândia}
+  - {geocodigo: "3111804", nome: Canápolis, microrregiao: Uberlândia}
+  - {geocodigo: "3115003", nome: Cascalho Rico, microrregiao: Uberlândia}
+  - {geocodigo: "3115805", nome: Centralina, microrregiao: Uberlândia}
+  - {geocodigo: "3130705", nome: Indianópolis, microrregiao: Uberlândia}
+  - {geocodigo: "3142809", nome: Monte Alegre de Minas, microrregiao: Uberlândia}
+  - {geocodigo: "3152808", nome: Prata, microrregiao: Uberlândia}
+  - {geocodigo: "3169604", nome: Tupaciguara, microrregiao: Uberlândia}
+  - {geocodigo: "3170206", nome: Uberlândia, microrregiao: Uberlândia}
+  # microrregião Frutal
+  - {geocodigo: "3111101", nome: Campina Verde, microrregiao: Frutal}
+  - {geocodigo: "3114550", nome: Carneirinho, microrregiao: Frutal}
+  - {geocodigo: "3116902", nome: Comendador Gomes, microrregiao: Frutal}
+  - {geocodigo: "3127008", nome: Fronteira, microrregiao: Frutal}
+  - {geocodigo: "3127107", nome: Frutal, microrregiao: Frutal}
+  - {geocodigo: "3133402", nome: Itapagipe, microrregiao: Frutal}
+  - {geocodigo: "3134400", nome: Iturama, microrregiao: Frutal}
+  - {geocodigo: "3138625", nome: Limeira do Oeste, microrregiao: Frutal}
+  - {geocodigo: "3150703", nome: Pirajuba, microrregiao: Frutal}
+  - {geocodigo: "3151602", nome: Planura, microrregiao: Frutal}
+  - {geocodigo: "3161304", nome: São Francisco de Sales, microrregiao: Frutal}
+  - {geocodigo: "3170438", nome: União de Minas, microrregiao: Frutal}
+  # microrregião Ituiutaba
+  - {geocodigo: "3109808", nome: Cachoeira Dourada, microrregiao: Ituiutaba}
+  - {geocodigo: "3112604", nome: Capinópolis, microrregiao: Ituiutaba}
+  - {geocodigo: "3129103", nome: Gurinhatã, microrregiao: Ituiutaba}
+  - {geocodigo: "3131406", nome: Ipiaçu, microrregiao: Ituiutaba}
+  - {geocodigo: "3134202", nome: Ituiutaba, microrregiao: Ituiutaba}
+  - {geocodigo: "3159803", nome: Santa Vitória, microrregiao: Ituiutaba}
+  # microrregião Uberaba
+  - {geocodigo: "3111408", nome: Campo Florido, microrregiao: Uberaba}
+  - {geocodigo: "3117306", nome: Conceição das Alagoas, microrregiao: Uberaba}
+  - {geocodigo: "3118205", nome: Conquista, microrregiao: Uberaba}
+  - {geocodigo: "3121258", nome: Delta, microrregiao: Uberaba}
+  - {geocodigo: "3170107", nome: Uberaba, microrregiao: Uberaba}
+  - {geocodigo: "3171105", nome: Veríssimo, microrregiao: Uberaba}
+  - {geocodigo: "3100708", nome: Água Comprida, microrregiao: Uberaba}

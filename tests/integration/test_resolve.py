@@ -12,6 +12,7 @@ from avesrag_builder.db.collections import (
     SPECIES_REGISTRY,
 )
 from avesrag_builder.resolve.registry import especies_do_piloto, executar
+from tests.integration.conftest import escrever_escopo
 
 pytestmark = pytest.mark.integration
 
@@ -61,7 +62,7 @@ def db(db_temporario):
 @pytest.fixture
 def settings(tmp_path, monkeypatch):
     monkeypatch.setenv("REPORTS_DIR", str(tmp_path))
-    monkeypatch.setenv("PILOTO_MUNICIPIO_IBGE", GEOCODIGO)
+    monkeypatch.setenv("ESCOPO_YAML", str(escrever_escopo(tmp_path, GEOCODIGO)))
     get_settings.cache_clear()
     s = get_settings()
     assert s.REPORTS_DIR == tmp_path
@@ -79,7 +80,7 @@ def test_duas_execucoes(db, settings):
     assert antes == depois
 
     assert (cob.piloto_no_registry, cob.piloto_codigos) == (1, 2)
-    assert especies_do_piloto(db, GEOCODIGO) == ["sp_pitangus_sulphuratus"]
+    assert especies_do_piloto(db, [GEOCODIGO]) == ["sp_pitangus_sulphuratus"]
 
 
 def test_atualiza_quando_a_fonte_muda_e_mantem_criado_em(db, settings):

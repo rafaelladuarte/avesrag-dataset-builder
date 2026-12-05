@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import csv
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,6 +42,7 @@ from typing import Any
 from pymongo import InsertOne, UpdateOne
 from pymongo.database import Database
 
+from avesrag_builder.core.escopo import geocodigos_do_piloto, sinonimos_padrao
 from avesrag_builder.core.logging import get_logger
 from avesrag_builder.core.models import (
     Chaves,
@@ -78,7 +80,16 @@ COLUNAS_BIRDBASE = (
 # Espécies do eBird de Uberlândia que não estão no WikiAves por serem
 # domésticas ou exóticas (decisão de 21/11/2026: aparecem no relatório).
 DOMESTICAS_EXOTICAS = frozenset(
-    {"Alopochen aegyptiaca", "Anser anser", "Anser cygnoides", "Gallus gallus", "Numida meleagris"}
+    {
+        "Alopochen aegyptiaca",
+        "Anas platyrhynchos",
+        "Anser anser",
+        "Anser cygnoides",
+        "Gallus gallus",
+        "Meleagris gallopavo",
+        "Numida meleagris",
+        "Pavo cristatus",
+    }
 )
 
 
@@ -296,16 +307,41 @@ def resolver(
     )
 
 
+def ebird_por_sinonimo(
+    especies: list[dict[str, Any]], f: Fontes, sinonimos: dict[str, str]
+) -> dict[str, Taxon]:
+    """Nome WikiAves -> táxon do eBird pela tabela de sinônimos (B1, `config/sinonimos.yaml`)."""
+    nomes = {e["nome_cientifico"] for e in especies}
+    saida: dict[str, Taxon] = {}
+    for nome_wikiaves, nome_ebird in sinonimos.items():
+        if nome_wikiaves not in nomes:
+            log.warning(f"sinônimo sem espécie no WikiAves: {nome_wikiaves}")
+        elif nome_ebird not in f.taxa:
+            log.warning(f"sinônimo sem espécie na taxonomia do eBird: {nome_ebird}")
+        else:
+            saida[nome_wikiaves] = f.taxa[nome_ebird]
+    return saida
+
+
 def resolver_todas(
-    especies: list[dict[str, Any]], f: Fontes, agora: datetime | None = None
+    especies: list[dict[str, Any]],
+    f: Fontes,
+    agora: datetime | None = None,
+    sinonimos: dict[str, str] | None = None,
 ) -> list[SpeciesRegistry]:
-    """Resolve todas as espécies: primeiro os casamentos exatos, depois os aproximados."""
+    """Resolve todas as espécies: os sinônimos, os casamentos exatos e depois os aproximados.
+
+    O sinônimo vale por cima do casamento exato: no split do eBird, o nome do WikiAves casa
+    com a espécie do norte (*Bubo virginianus*), e a do Brasil é outra (*Bubo nacurutu*).
+    """
     agora = agora or datetime.now(UTC)
+    por_sinonimo = ebird_por_sinonimo(especies, f, sinonimos or {})
+    dos_sinonimos = {t.codigo for t in por_sinonimo.values()}
     exatos: dict[str, Taxon] = {}
     for e in especies:
         nome = e["nome_cientifico"]
         taxon = ebird_exato(nome, _birdbase(nome, f), f)
-        if taxon:
+        if taxon and nome not in por_sinonimo and taxon.codigo not in dos_sinonimos:
             exatos[nome] = taxon
 
     repetidos = [c for c, n in Counter(t.codigo for t in exatos.values()).items() if n > 1]
@@ -313,12 +349,14 @@ def resolver_todas(
         log.warning(f"speciesCode em mais de uma espécie do WikiAves: {repetidos}")
 
     familias = equivalencias_familia(especies, f)
-    usados = {t.codigo for t in exatos.values()}
+    usados = {t.codigo for t in exatos.values()} | dos_sinonimos
     registros = []
     for e in especies:
         nome = e["nome_cientifico"]
-        if nome in exatos:
-            ebird: tuple[Taxon, MatchTipo] | None = (exatos[nome], "exato")
+        if nome in por_sinonimo:
+            ebird: tuple[Taxon, MatchTipo] | None = (por_sinonimo[nome], "sinonimo")
+        elif nome in exatos:
+            ebird = (exatos[nome], "exato")
         else:
             ebird = ebird_aproximado(nome, e.get("familia"), f, familias, usados)
             if ebird:
@@ -377,17 +415,28 @@ def gravar(db: Database, registros: list[SpeciesRegistry]) -> ResultadoIngestao:
 # ---------------------------------------------------------------------------
 
 
-def codigos_do_municipio(db: Database, geocodigo: str) -> list[str]:
-    municipio = db[RAW_EBIRD].find_one({"_id": f"municipio:{geocodigo}"}, {"dados.especies": 1})
-    if not municipio:
-        raise ValueError(f"raw_ebird não tem o município {geocodigo}: rode `ingest ebird --piloto`")
-    return list(municipio["dados"].get("especies") or [])
+def codigos_do_escopo(db: Database, geocodigos: Sequence[str] | None = None) -> list[str]:
+    """A união das listas do eBird dos municípios do escopo (`config/escopo.yaml`).
+
+    Falha se faltar algum município no `raw_ebird`: um escopo pela metade mudaria a base
+    sem aviso. Um município sem região no eBird (Ipiaçu) está gravado com a lista vazia.
+    """
+    geocodigos = geocodigos_do_piloto(geocodigos)
+    ids = [f"municipio:{g}" for g in geocodigos]
+    docs = {d["_id"]: d for d in db[RAW_EBIRD].find({"_id": {"$in": ids}}, {"dados.especies": 1})}
+    faltam = [g for g, i in zip(geocodigos, ids, strict=True) if i not in docs]
+    if faltam:
+        raise ValueError(
+            f"raw_ebird não tem {len(faltam)} de {len(geocodigos)} municípios do escopo "
+            f"({', '.join(faltam[:5])}{'…' if len(faltam) > 5 else ''}): "
+            "rode `ingest ebird --piloto`"
+        )
+    return sorted({c for d in docs.values() for c in (d.get("dados") or {}).get("especies") or []})
 
 
-def especies_do_piloto(db: Database, geocodigo: str | None = None) -> list[str]:
-    """`species_id` do registry com registro no eBird do município do piloto."""
-    geocodigo = geocodigo or get_settings().PILOTO_MUNICIPIO_IBGE
-    codigos = codigos_do_municipio(db, geocodigo)
+def especies_do_piloto(db: Database, geocodigos: Sequence[str] | None = None) -> list[str]:
+    """`species_id` do registry com registro no eBird de algum município do escopo."""
+    codigos = codigos_do_escopo(db, geocodigos)
     docs = db[SPECIES_REGISTRY].find({"chaves.ebird": {"$in": codigos}}, {"species_id": 1})
     return sorted(d["species_id"] for d in docs)
 
@@ -409,7 +458,7 @@ class Cobertura:
             out.append(f"  {fonte}: {n} ({100 * n / self.total:.1f}%)" if self.total else fonte)
         out.append(
             f"  piloto: {self.piloto_no_registry} de {self.piloto_codigos} espécies do eBird "
-            f"do município ({self.piloto_pct:.1f}%)"
+            f"dos municípios do escopo ({self.piloto_pct:.1f}%)"
         )
         return out
 
@@ -441,7 +490,7 @@ def relatorios(
         sem_match,
     )
 
-    codigos = codigos_do_municipio(db, settings.PILOTO_MUNICIPIO_IBGE)
+    codigos = codigos_do_escopo(db)
     por_codigo = {r.chaves.ebird: r for r in registros if r.chaves.ebird}
     taxa = f.por_codigo()
     piloto: list[list[Any]] = []
@@ -486,7 +535,7 @@ def executar(db: Database, settings: Settings | None = None) -> tuple[ResultadoI
     if not especies:
         raise ValueError("raw_wikiaves está vazia: rode `ingest wikiaves` antes")
     fontes = carregar_fontes(db)
-    registros = resolver_todas(especies, fontes)
+    registros = resolver_todas(especies, fontes, sinonimos=sinonimos_padrao().wikiaves_para_ebird())
     resultado = gravar(db, registros)
     cobertura = relatorios(db, registros, fontes, settings)
     log.info(resultado.resumo())

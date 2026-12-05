@@ -46,8 +46,10 @@ class Settings(BaseSettings):
     # US$ por milhão de tokens do EMBEDDING_MODEL (chamada síncrona); só para o resumo do `docs`.
     EMBEDDING_PRECO: float = 0.13
 
-    # Piloto e coleta
-    PILOTO_MUNICIPIO_IBGE: str = "3170206"
+    # Piloto e coleta. O escopo do piloto (os municípios cujas listas do eBird definem as
+    # espécies) fica em config/escopo.yaml (ciclo 3b, D5; era PILOTO_MUNICIPIO_IBGE, só
+    # Uberlândia); o caminho só muda nos testes.
+    ESCOPO_YAML: Path = ROOT_DIR / "config" / "escopo.yaml"
     WIKIAVES_MAX_ESPECIES: int = 0  # 0 = sem limite
     # Ilustrações do Bird Album (repositório huashu-bird-sticker): commit fixo, para
     # a lista e as URLs das imagens não mudarem sozinhas. Medido em 22/11/2026.

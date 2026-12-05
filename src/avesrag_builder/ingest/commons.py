@@ -24,6 +24,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from pymongo.database import Database
 
+from avesrag_builder.core.escopo import escopo_padrao
 from avesrag_builder.core.logging import get_logger
 from avesrag_builder.core.settings import Settings, get_settings
 from avesrag_builder.db.collections import RAW_COMMONS
@@ -208,7 +209,7 @@ def ingerir(
     db: Database, piloto: bool = False, settings: Settings | None = None
 ) -> list[ResultadoIngestao]:
     settings = settings or get_settings()
-    especies = especies_com_nomes(db, piloto, settings.PILOTO_MUNICIPIO_IBGE)
+    especies = especies_com_nomes(db, piloto, escopo_padrao(settings).geocodigos)
     nomes = sorted({n for e in especies for n in e.nomes})
     cliente = ClienteJson(settings.HTTP_USER_AGENT, intervalo=INTERVALO_S)
 

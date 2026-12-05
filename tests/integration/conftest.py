@@ -19,3 +19,12 @@ def db_temporario():
     yield client[nome]
     client.drop_database(nome)
     connection.close()
+
+
+def escrever_escopo(pasta, *geocodigos: str):
+    """Um `escopo.yaml` com os municípios dados (o `ESCOPO_YAML` dos settings de teste)."""
+    linhas = ['versao: "teste"', "nome: Teste", "uf: MG", "municipios:"]
+    linhas += [f'  - {{geocodigo: "{g}", nome: M{g}, microrregiao: Teste}}' for g in geocodigos]
+    caminho = pasta / "escopo.yaml"
+    caminho.write_text("\n".join(linhas) + "\n", encoding="utf-8")
+    return caminho

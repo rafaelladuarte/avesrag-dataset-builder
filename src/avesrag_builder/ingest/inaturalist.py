@@ -32,6 +32,7 @@ from typing import Any
 import requests
 from pymongo.database import Database
 
+from avesrag_builder.core.escopo import escopo_padrao
 from avesrag_builder.core.logging import get_logger
 from avesrag_builder.core.regras_midia import RegrasMidia, regras_midia_padrao
 from avesrag_builder.core.settings import Settings, get_settings
@@ -241,7 +242,7 @@ def ingerir(
     settings = settings or get_settings()
     codigos = (regras or regras_midia_padrao()).codigos_inaturalist()
     cliente = cliente or ClienteJson(settings.HTTP_USER_AGENT, intervalo=INTERVALO_S)
-    especies = especies_com_nomes(db, piloto, settings.PILOTO_MUNICIPIO_IBGE)
+    especies = especies_com_nomes(db, piloto, escopo_padrao(settings).geocodigos)
     coleta = _Coleta(db, refazer)
 
     ja_gravados = coleta.nomes_gravados()

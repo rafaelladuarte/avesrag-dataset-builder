@@ -207,3 +207,58 @@ class TestWikipedia:
         (r,) = resolver_todas([_especie("1", "Avis a")], _fontes(), AGORA)
         assert r.chaves.wikipedia is None
         assert r.match["wikipedia"] == "sem_match"
+
+
+class TestSinonimos:
+    """B1: a tabela de `config/sinonimos.yaml` (nome WikiAves -> nome eBird)."""
+
+    def test_sinonimo_casa_o_que_nenhuma_ponte_casa(self):
+        f = _fontes(taxa=_taxa(("siwnig1", "Eleothreptus anomalus", "Caprimulgidae")))
+        (r,) = resolver_todas(
+            [_especie("1", "Hydropsalis anomala", "Caprimulgidae")],
+            f,
+            AGORA,
+            sinonimos={"Hydropsalis anomala": "Eleothreptus anomalus"},
+        )
+        assert (r.chaves.ebird, r.match["ebird"]) == ("siwnig1", "sinonimo")
+
+    def test_sinonimo_vale_por_cima_do_exato(self):
+        # Split do eBird: o nome do WikiAves casa exato com a espécie do norte.
+        taxa = _taxa(
+            ("grhowl", "Bubo virginianus", "Strigidae"),
+            ("grhowl19", "Bubo nacurutu", "Strigidae"),
+        )
+        (r,) = resolver_todas(
+            [_especie("1", "Bubo virginianus", "Strigidae")],
+            _fontes(taxa=taxa),
+            AGORA,
+            sinonimos={"Bubo virginianus": "Bubo nacurutu"},
+        )
+        assert (r.chaves.ebird, r.match["ebird"]) == ("grhowl19", "sinonimo")
+
+    def test_codigo_do_sinonimo_nao_vai_para_outra_especie(self):
+        taxa = _taxa(("croeag1", "Buteogallus coronatus", "Accipitridae"))
+        especies = [
+            _especie("1", "Urubitinga coronata", "Accipitridae"),
+            _especie("2", "Buteogallus coronatus", "Accipitridae"),  # exato, mas o código é do 1
+        ]
+        r = _por_nome(
+            resolver_todas(
+                especies,
+                _fontes(taxa=taxa),
+                AGORA,
+                sinonimos={"Urubitinga coronata": "Buteogallus coronatus"},
+            )
+        )
+        assert r["Urubitinga coronata"].chaves.ebird == "croeag1"
+        assert r["Buteogallus coronatus"].match["ebird"] == "sem_match"
+
+    def test_sinonimo_sem_taxon_nao_quebra(self):
+        f = _fontes(taxa=_taxa(("grekis", "Pitangus sulphuratus", "Tyrannidae")))
+        (r,) = resolver_todas(
+            [_especie("1", "Pitangus sulphuratus")],
+            f,
+            AGORA,
+            sinonimos={"Pitangus sulphuratus": "Nomen inexistens"},
+        )
+        assert (r.chaves.ebird, r.match["ebird"]) == ("grekis", "exato")

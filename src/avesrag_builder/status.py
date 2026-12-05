@@ -43,7 +43,7 @@ class Estado:
     ebird_municipios: int = 0
     wikiaves_paginas: int = 0
     registry: int = 0
-    piloto_codigos: int = 0  # espécies do eBird no município do piloto
+    piloto_codigos: int = 0  # espécies do eBird nos municípios do escopo
     escopo: int = 0  # espécies do registry no escopo
     escopo_com_pagina: int = 0
     pares: int = 0
@@ -154,8 +154,8 @@ def linhas(e: Estado) -> list[str]:
     return out
 
 
-def coletar(db: Database, piloto: bool, geocodigo: str) -> Estado:
-    from avesrag_builder.resolve.registry import codigos_do_municipio, especies_do_piloto
+def coletar(db: Database, piloto: bool, geocodigos: list[str] | None = None) -> Estado:
+    from avesrag_builder.resolve.registry import codigos_do_escopo, especies_do_piloto
 
     e = Estado(piloto=piloto)
     for fonte, col in (
@@ -179,9 +179,9 @@ def coletar(db: Database, piloto: bool, geocodigo: str) -> Estado:
 
     if piloto:
         try:
-            e.piloto_codigos = len(set(codigos_do_municipio(db, geocodigo)))
-            ids = especies_do_piloto(db, geocodigo)
-        except ValueError:  # raw_ebird sem o município do piloto
+            e.piloto_codigos = len(codigos_do_escopo(db, geocodigos))
+            ids = especies_do_piloto(db, geocodigos)
+        except ValueError:  # raw_ebird sem algum município do escopo
             ids = []
     else:
         ids = [d["species_id"] for d in db[SPECIES_REGISTRY].find({}, {"species_id": 1})]

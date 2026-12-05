@@ -23,6 +23,7 @@ from avesrag_builder.docs import indices
 from avesrag_builder.docs.busca import buscar_especies
 from avesrag_builder.docs.pipeline import executar
 from avesrag_builder.llm.base import Embeddings
+from tests.integration.conftest import escrever_escopo
 
 pytestmark = pytest.mark.integration
 
@@ -49,7 +50,7 @@ class Falso:
 @pytest.fixture
 def settings(tmp_path, monkeypatch):
     monkeypatch.setenv("REPORTS_DIR", str(tmp_path))
-    monkeypatch.setenv("PILOTO_MUNICIPIO_IBGE", PILOTO)
+    monkeypatch.setenv("ESCOPO_YAML", str(escrever_escopo(tmp_path, PILOTO)))
     get_settings.cache_clear()
     return get_settings()
 

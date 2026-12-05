@@ -17,7 +17,7 @@ VARIAVEIS = [
     "LLM_PROVIDER",
     "LLM_MODEL",
     "EMBEDDING_MODEL",
-    "PILOTO_MUNICIPIO_IBGE",
+    "ESCOPO_YAML",
     "WIKIAVES_MAX_ESPECIES",
 ]
 
@@ -41,7 +41,7 @@ def test_padroes_da_especificacao(ambiente_vazio):
     assert s.LLM_PROVIDER == "openai"
     assert s.LLM_MODEL == "gpt-6-luna"
     assert s.EMBEDDING_MODEL == "text-embedding-3-large"
-    assert s.PILOTO_MUNICIPIO_IBGE == "3170206"
+    assert s.ESCOPO_YAML.name == "escopo.yaml"
 
 
 def test_le_do_ambiente(ambiente_vazio, monkeypatch):

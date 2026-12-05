@@ -27,11 +27,11 @@ class RegistryVazio(ValueError):
 
 
 def especies_com_nomes(
-    db: Database, piloto: bool = False, geocodigo: str | None = None
+    db: Database, piloto: bool = False, geocodigos: list[str] | None = None
 ) -> list[EspecieEscopo]:
     filtro: dict = {}
     if piloto:
-        filtro = {"species_id": {"$in": especies_do_piloto(db, geocodigo)}}
+        filtro = {"species_id": {"$in": especies_do_piloto(db, geocodigos)}}
     docs = list(
         db[SPECIES_REGISTRY].find(
             filtro, {"species_id": 1, "nome_cientifico": 1, "chaves.ebird": 1}

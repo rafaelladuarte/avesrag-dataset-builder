@@ -31,7 +31,7 @@ O `index --verificar` cria uma collection temporária, testa o `$vectorSearch` e
 
 ## Reconstruir o piloto do zero
 
-O **piloto** são as espécies com registro no eBird em Uberlândia (MG): cerca de 440. Os comandos abaixo, nesta ordem, vão do banco vazio à busca pronta. Todos podem ser interrompidos e rodados de novo: cada etapa retoma de onde parou e não refaz o que já está pronto.
+O **piloto** são as espécies com registro no eBird nos 35 municípios do Triângulo Mineiro (MG), listados em `config/escopo.yaml`: cerca de 510 (até o ciclo 3b, só Uberlândia, com 433). Os comandos abaixo, nesta ordem, vão do banco vazio à busca pronta. Todos podem ser interrompidos e rodados de novo: cada etapa retoma de onde parou e não refaz o que já está pronto.
 
 ```bash
 # 1. Planilhas de data/raw/ (sem rede)
@@ -385,7 +385,7 @@ Só as chaves de API são obrigatórias, e cada uma só é cobrada pelo comando 
 | `EMBEDDING_PRECO` | `0.13` | US$ por milhão de tokens de embedding, para a estimativa de custo |
 | `IBGE_REGIOES_JSON` | `data/raw/ibge_regioes_imediatas.json` | municípios com a região imediata (`ingest ibge_regioes`) |
 | `GBIF_DIR` | `data/raw/gbif` | os zips dos downloads do GBIF (`ingest gbif_ebird`) |
-| `PILOTO_MUNICIPIO_IBGE` | `3170206` (Uberlândia, MG) | município do `--piloto` |
+| `ESCOPO_YAML` | `config/escopo.yaml` | os municípios do `--piloto` (os 35 do Triângulo Mineiro desde o ciclo 3b; antes, só Uberlândia) |
 | `WIKIAVES_MAX_ESPECIES` | `0` (sem limite) | limite do scraping |
 | `BIRDALBUM_REPO`, `BIRDALBUM_REF` | `alchaincyf/huashu-bird-sticker`, commit `fb4463b…` | repositório e commit fixo das ilustrações |
 | `HTTP_USER_AGENT` | `avesrag-dataset-builder/0.2 (python-requests)` | User-Agent das APIs públicas (Wikidata, Commons, iNaturalist); ponha um contato se quiser se identificar |

@@ -44,6 +44,9 @@ def saida_valida(pedido: Pedido) -> str:
                 "cores_por_parte": None,
                 "marcas": None,
                 "cauda": None,
+                "femea_cores": None,
+                "femea_cores_por_parte": None,
+                "femea_marcas": None,
             }
         )
     if nome == "B02Comportamento":
@@ -128,22 +131,23 @@ def _extracoes(db):
 def test_lote_completo_e_segunda_execucao_sem_chamadas(db, settings):
     llm = Falso(andamentos=2)
     r1 = extrair(db, llm, settings)
-    assert (r1.pares, r1.sem_texto, r1.enviados) == (6, 2, 4)
+    # + a tarefa da Wikipedia de cada espécie, sem texto (nenhuma tem `chaves.wikipedia`)
+    assert (r1.pares, r1.sem_texto, r1.enviados) == (8, 4, 4)
     assert len(llm.lotes) == 1 and llm.consultas == 3 and llm.sincronos == []
 
     ext = _extracoes(db)
-    assert len(ext) == 6  # A1
+    assert len(ext) == 8  # A1
     assert ext["sp_especie_2:b01_aparencia"]["validacao"]["erro"] == SEM_TEXTO
     assert ext["sp_especie_2:b03_textos_busca"]["validacao"]["ok"] is True
     b01 = ext["sp_especie_1:b01_aparencia"]
     assert b01["validacao"] == {"ok": True, "evidencias_nao_encontradas": [], "erro": None}
     assert b01["saida"]["cores"] == [{"valor": "azul", "evidencia": "o macho é azul"}]
     assert db[LLM_BATCHES].find_one()["status"] == "coletado"
-    assert (settings.REPORTS_DIR / "extract.tsv").read_text().count("\n") == 7
+    assert (settings.REPORTS_DIR / "extract.tsv").read_text().count("\n") == 9
 
     llm2 = Falso()
     r2 = extrair(db, llm2, settings)
-    assert (r2.cache, r2.enviados, r2.sem_texto) == (6, 0, 0)  # A3
+    assert (r2.cache, r2.enviados, r2.sem_texto) == (8, 0, 0)  # A3
     assert llm2.lotes == {} and llm2.sincronos == [] and llm2.consultas == 0
 
 
@@ -153,7 +157,7 @@ def test_retomada_de_lote_sem_reenvio(db, settings):
     (lote_id,) = r1.lotes_enviados
     assert r1.em_lote == 4
     assert db[LLM_BATCHES].find_one()["status"] == "enviado"
-    assert len(_extracoes(db)) == 2  # só as sem_texto
+    assert len(_extracoes(db)) == 4  # só as sem_texto
 
     # O processo "caiu": outra execução encontra o lote aberto e só coleta (A5).
     r2 = extrair(db, llm, settings)
@@ -193,7 +197,7 @@ def test_falha_dupla_grava_erro_e_volta_na_proxima(db, settings):
 
     llm2 = Falso()
     r2 = extrair(db, llm2, settings)
-    assert r2.enviados == 4 and r2.cache == 2  # só as sem_texto ficam em cache
+    assert r2.enviados == 4 and r2.cache == 4  # só as sem_texto ficam em cache
 
 
 def test_texto_mudou_depois_do_envio(db, settings):
@@ -221,7 +225,7 @@ def test_lote_que_falhou_volta_a_pendente(db, settings):
 def test_sincrono_e_limite(db, settings):
     llm = Falso()
     r = extrair(db, llm, settings, sincrono=True, limite=1)
-    assert r.pares == 3 and len(llm.sincronos) == 3 and llm.lotes == {}
+    assert r.pares == 4 and len(llm.sincronos) == 3 and llm.lotes == {}
     assert set(_extracoes(db)) == {
         f"sp_especie_1:{p}" for p in ("b01_aparencia", "b02_comportamento", "b03_textos_busca")
-    }
+    } | {"sp_especie_1:b01_aparencia:wikipedia_en"}

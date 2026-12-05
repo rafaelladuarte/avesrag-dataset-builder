@@ -5,6 +5,7 @@ import requests
 
 from avesrag_builder.core.settings import Settings
 from avesrag_builder.ingest import inaturalist as inat
+from tests.integration.conftest import escrever_escopo
 
 pytestmark = pytest.mark.integration
 
@@ -96,8 +97,8 @@ def db(db_temporario):
 
 
 @pytest.fixture
-def settings():
-    return Settings(_env_file=None, PILOTO_MUNICIPIO_IBGE="3170206")
+def settings(tmp_path):
+    return Settings(_env_file=None, ESCOPO_YAML=escrever_escopo(tmp_path, "3170206"))
 
 
 def ingerir(db, api, settings, **kw):

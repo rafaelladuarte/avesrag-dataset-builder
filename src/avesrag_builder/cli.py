@@ -20,7 +20,7 @@ app = typer.Typer(
 )
 
 OPCAO_PILOTO = typer.Option(
-    False, "--piloto", help="Só as espécies do município do piloto (PILOTO_MUNICIPIO_IBGE)."
+    False, "--piloto", help="Só as espécies do piloto (os municípios de config/escopo.yaml)."
 )
 
 
@@ -521,12 +521,11 @@ def status(piloto: bool = OPCAO_PILOTO) -> None:
     """Mostra o estado de cada etapa e o próximo passo (só lê o banco; sem chave de API)."""
     from pymongo.errors import PyMongoError
 
-    from avesrag_builder.core.settings import get_settings
     from avesrag_builder.db.connection import get_db
     from avesrag_builder.status import coletar, linhas
 
     try:
-        estado = coletar(get_db(), piloto, get_settings().PILOTO_MUNICIPIO_IBGE)
+        estado = coletar(get_db(), piloto)
     except PyMongoError as e:
         typer.echo(f"Falhou: {e}", err=True)
         raise typer.Exit(code=1) from e

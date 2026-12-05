@@ -35,6 +35,7 @@ from typing import Any
 import requests
 from pymongo.database import Database
 
+from avesrag_builder.core.escopo import escopo_padrao
 from avesrag_builder.core.logging import get_logger
 from avesrag_builder.core.regras_wikipedia import (
     OUTROS,
@@ -425,7 +426,7 @@ def ingerir(
     settings = settings or get_settings()
     regras = regras or regras_wikipedia_padrao()
     cliente = cliente or ClienteJson(settings.HTTP_USER_AGENT, intervalo=INTERVALO_S)
-    especies = especies_com_nomes(db, piloto, settings.PILOTO_MUNICIPIO_IBGE)
+    especies = especies_com_nomes(db, piloto, escopo_padrao(settings).geocodigos)
     nomes = sorted({n for e in especies for n in e.nomes})
 
     log.info("Wikidata: artigos de %d nomes (%d espécies)…", len(nomes), len(especies))

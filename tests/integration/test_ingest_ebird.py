@@ -5,6 +5,7 @@ import requests
 
 from avesrag_builder.core.settings import Settings
 from avesrag_builder.ingest import ebird
+from tests.integration.conftest import escrever_escopo
 
 pytestmark = pytest.mark.integration
 
@@ -46,7 +47,10 @@ def api_falsa(monkeypatch):
 @pytest.fixture
 def settings(tmp_path):
     return Settings(
-        _env_file=None, EBIRD_API_KEY="x", PILOTO_MUNICIPIO_IBGE="3170206", REPORTS_DIR=tmp_path
+        _env_file=None,
+        EBIRD_API_KEY="x",
+        REPORTS_DIR=tmp_path,
+        ESCOPO_YAML=escrever_escopo(tmp_path, "3170206"),
     )
 
 

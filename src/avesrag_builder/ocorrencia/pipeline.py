@@ -24,6 +24,7 @@ from typing import Any
 from pymongo import DeleteOne, InsertOne, ReplaceOne
 from pymongo.database import Database
 
+from avesrag_builder.core.escopo import escopo_padrao
 from avesrag_builder.core.logging import get_logger
 from avesrag_builder.core.models import FonteOcorrencia, PonteGbif, SpeciesOccurrence
 from avesrag_builder.core.regras_ocorrencia import RegrasOcorrencia, regras_ocorrencia_padrao
@@ -259,9 +260,11 @@ def executar(
     res = ResultadoOcorrencia(escopo=len(ids))
 
     municipios = carregar_municipios(db)
-    piloto_mun = municipios.get(settings.PILOTO_MUNICIPIO_IBGE)
-    if piloto_mun is None:
-        raise FonteVazia(f"PILOTO_MUNICIPIO_IBGE={settings.PILOTO_MUNICIPIO_IBGE} sem região")
+    escopo_geo = escopo_padrao(settings).geocodigos
+    sem_regiao = [g for g in escopo_geo if g not in municipios]
+    if sem_regiao:
+        raise FonteVazia(f"municípios do config/escopo.yaml sem região imediata: {sem_regiao}")
+    regioes_piloto = frozenset(municipios[g].regiao for g in escopo_geo)
     doc_listas = db[RAW_GBIF_EBIRD].find_one({"_id": ID_LISTAS})
     if doc_listas is None:
         raise FonteVazia(f"{RAW_GBIF_EBIRD} sem o total de listas: rode `ingest gbif_ebird`")
@@ -311,7 +314,7 @@ def executar(
                 contar(dados["linhas"], casamento),
                 total,
                 municipios,
-                piloto_mun.regiao,
+                regioes_piloto,
                 regras,
                 f,
                 agora,

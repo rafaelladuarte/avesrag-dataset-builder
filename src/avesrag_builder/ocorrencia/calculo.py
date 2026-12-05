@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -154,7 +154,7 @@ def ocorrencia_da_especie(
     especie: Tabela,
     total: Tabela,
     municipios: dict[str, Municipio],
-    regiao_piloto: str,
+    regioes_piloto: Collection[str],
     regras: RegrasOcorrencia,
     fonte: FonteOcorrencia,
     agora: datetime,
@@ -168,7 +168,7 @@ def ocorrencia_da_especie(
         return m.bioma if m else None
 
     def no_piloto(geo: str, mes: int) -> int | None:
-        return mes if regiao(geo, mes) == regiao_piloto else None
+        return mes if regiao(geo, mes) in regioes_piloto else None
 
     minimo = regras.minimo_listas
 

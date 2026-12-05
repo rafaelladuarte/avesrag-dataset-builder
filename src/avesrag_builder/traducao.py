@@ -37,6 +37,7 @@ from pydantic import BaseModel, ValidationError
 from pymongo import ReplaceOne
 from pymongo.database import Database
 
+from avesrag_builder.core.escopo import escopo_padrao
 from avesrag_builder.core.logging import get_logger
 from avesrag_builder.core.models import LoteLLM, compute_source_hash
 from avesrag_builder.core.regras_wikipedia import (
@@ -371,12 +372,12 @@ def carregar_artigos(
     piloto: bool = False,
     limite: int = 0,
     qids: list[str] | None = None,
-    geocodigo: str | None = None,
+    geocodigos: list[str] | None = None,
 ) -> list[Artigo]:
     """Os artigos `en` do raw_wikipedia com algo a traduzir, em ordem de Q-id (o piloto:
     os itens com algum nome das espécies do piloto; `qids` restringe)."""
     filtro: dict[str, Any] = {f"dados.artigos.{LINGUA}": {"$type": "object"}}
-    especies = especies_com_nomes(db, piloto, geocodigo)
+    especies = especies_com_nomes(db, piloto, geocodigos)
     if piloto:
         filtro["dados.nomes"] = {"$in": sorted({n for e in especies for n in e.nomes})}
     nome_pt = nomes_populares(db, especies)
@@ -643,7 +644,7 @@ class Tradutor:
     ) -> Resultado:
         res = self.resultado
         artigos = carregar_artigos(
-            self.db, self.regras, piloto, limite, qids, self.settings.PILOTO_MUNICIPIO_IBGE
+            self.db, self.regras, piloto, limite, qids, escopo_padrao(self.settings).geocodigos
         )
         if not artigos:
             raise ValueError(

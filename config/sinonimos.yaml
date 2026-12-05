@@ -1,0 +1,35 @@
+# Tabela de sinônimos (B1, ciclo 3b): espécies do eBird que não casam com o WikiAves pelo
+# nome, pelas pontes do BIRDBASE e do AVONET nem pelo epíteto, quase sempre por um split
+# recente do eBird ou por um gênero renomeado. Cada linha liga o nome científico do eBird
+# (`sciName` da taxonomia em `raw_ebird`) ao do WikiAves (`nome_cientifico` da lista).
+#
+# Quem lê: o `resolve` (o `chaves.ebird` da espécie do WikiAves passa a ser o código deste
+# nome, com `match.ebird = sinonimo`, por cima do casamento exato) e o `ingest wikiaves
+# --piloto` (a página a baixar). Conferido em 04/12 pelo nome popular do eBird em pt_BR, que
+# é o mesmo do WikiAves em todas as linhas.
+#
+# As domésticas e exóticas sem página no WikiAves (B2: Gallus gallus, Numida meleagris,
+# Anas platyrhynchos, Pavo cristatus, Meleagris gallopavo, gansos) ficam fora de propósito.
+versao: "1.0"
+ebird:
+  - ebird: Geothlypis velata
+    wikiaves: Geothlypis aequinoctialis
+    nota: pia-cobra; o eBird separou a sul-americana (velata) da do norte (aequinoctialis)
+  - ebird: Buteogallus coronatus
+    wikiaves: Urubitinga coronata
+    nota: águia-cinzenta; gênero renomeado, e o epíteto muda de gênero gramatical
+  - ebird: Bubo nacurutu
+    wikiaves: Bubo virginianus
+    nota: jacurutu; o eBird separou a sul-americana (nacurutu) do corujão-orelhudo do norte
+  - ebird: Elaenia albiceps
+    wikiaves: Elaenia chilensis
+    nota: guaracava-de-crista-branca; o WikiAves usa o nome da migrante do sul
+  - ebird: Elaenia sordida
+    wikiaves: Elaenia obscura
+    nota: tucão; o eBird separou a do leste (sordida) da andina (obscura)
+  - ebird: Eleothreptus anomalus
+    wikiaves: Hydropsalis anomala
+    nota: curiango-do-banhado; gênero diferente
+  - ebird: Microspizias superciliosus
+    wikiaves: Hieraspiza superciliosa
+    nota: tauató-passarinho; gênero diferente nas duas taxonomias
